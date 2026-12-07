@@ -1,0 +1,100 @@
+{
+  "app": {
+    "name": "अन्नपूर्णा शेल्फ",
+    "subtitle": "स्मार्ट खाद्य अपव्यय रोकथाम · SDG 2 & 12"
+  },
+  "nav": {
+    "dashboard": "पैंट्री",
+    "add": "जोड़ें",
+    "community": "साझा करें",
+    "profile": "सेटिंग्स"
+  },
+  "dashboard": {
+    "title": "स्मार्ट पैंट्री (FEFO)",
+    "savedInr": "बचत मूल्य",
+    "savedKg": "बचाया गया भोजन",
+    "itemsRescued": "बचाए गए आइटम",
+    "useFirstTitle": "पहले उपयोग करें · जल्द समाप्त होने वाला",
+    "useFirstSubtitle": "खराब होने से बचाने के लिए 48 घंटों में उपयोग करें",
+    "recipeSuggestion": "त्वरित सुझाव: दही चावल, उत्तपम या पनीर भुर्जी",
+    "filters": {
+      "all": "सभी",
+      "expiringSoon": "≤2 दिन में",
+      "fridge": "फ्रिज"
+    },
+    "fefoSorted": "FEFO क्रम (सबसे पहले समाप्त होने वाला ऊपर)",
+    "opened": "खुला हुआ",
+    "sealed": "सीलबंद",
+    "markUsed": "उपयोग हो गया",
+    "expiresToday": "आज समाप्त",
+    "expiredDaysAgo": "{{count}} दिन पहले समाप्त",
+    "expiresInDays": "{{count}} दिन शेष",
+    "empty": "इस फ़िल्टर में कोई आइटम नहीं है।",
+    "addedBy": "द्वारा: {{name}}",
+    "source": {
+      "ocr": "OCR",
+      "manual": "मैनुअल",
+      "indian_db_fallback": "भारतीय DB"
+    },
+    "storage": {
+      "fridge": "फ्रिज",
+      "pantry": "पैंट्री",
+      "freezer": "फ्रीज़र"
+    }
+  },
+  "addItem": {
+    "title": "नया पैंट्री आइटम जोड़ें",
+    "subtitle": "बारकोड स्कैन करें, OCR से तारीख पकड़ें, या भारतीय शेल्फ-लाइफ DB का उपयोग करें।",
+    "scanBarcodeBtn": "कैमरा बारकोड स्कैन सिमुलेट करें",
+    "ocrCaptureBtn": "OCR समाप्ति तिथि फोटो सिमुलेट करें",
+    "autoIndianDbBtn": "ऑटो भारतीय DB",
+    "existingMatchTitle": "शेल्फ में पहले से मौजूद है!",
+    "existingMatchDesc": "{{name}} ({{qty}} {{unit}}, {{storage}}) — सहेजने पर मात्रा जुड़ जाएगी।",
+    "ocrSuccess": "OCR द्वारा प्राप्त तिथि: {{date}} (बैच {{batch}})",
+    "indianDbApplied": "भारतीय DB अनुमान: {{storage}} में {{days}} दिन ({{label}})",
+    "fields": {
+      "barcode": "बारकोड (वैकल्पिक)",
+      "name": "आइटम का नाम",
+      "namePlaceholder": "जैसे: दही, इडली बैटर, दूध, पनीर",
+      "category": "श्रेणी",
+      "quantity": "मात्रा",
+      "unit": "इकाई",
+      "storage": "भंडारण स्थान",
+      "expiryDate": "समाप्ति तिथि",
+      "valueInr": "अनुमानित मूल्य (₹)",
+      "weightKg": "वजन (kg)",
+      "batchCode": "बैच कोड (वैकल्पिक)"
+    },
+    "submit": "पैंट्री में सहेजें",
+    "savedToast": "{{name}} पैंट्री में सहेजा गया!",
+    "mergedToast": "{{name}} की मात्रा मौजूदा आइटम में जोड़ दी गई!"
+  },
+  "community": {
+    "title": "कैंपस और स्थानीय साझाकरण",
+    "subtitle": "अतिरिक्त भोजन साझा करें या समाप्त होने से पहले अनुरोध पूरा करें।",
+    "giveaway": "दान / शेयर",
+    "request": "भोजन अनुरोध",
+    "claimBtn": "क्लेम करें",
+    "fulfillBtn": "अनुरोध पूरा करें",
+    "claimed": "{{name}} द्वारा क्लेम किया गया",
+    "fulfilled": "{{name}} द्वारा पूरा किया गया",
+    "newPostTitle": "अतिरिक्त भोजन पोस्ट करें",
+    "postBtn": "समुदाय में पोस्ट करें"
+  },
+  "profile": {
+    "title": "प्रोफ़ाइल और अलर्ट",
+    "subtitle": "खाता मोड, साझा सदस्य, भाषा और समाप्ति अलर्ट सेट करें।",
+    "accountMode": "खाता मोड",
+    "modes": {
+      "household": "घरेलू (Household)",
+      "hostel": "हॉस्टल (Hostel)",
+      "bulk_canteen": "बल्क कैंटीन"
+    },
+    "members": "साझा सदस्य",
+    "language": "ऐप भाषा",
+    "alerts": "समाप्ति अलर्ट शेड्यूल",
+    "alert3d": "समाप्ति से 3 दिन पहले",
+    "alert1d": "समाप्ति से 1 दिन पहले",
+    "alert0d": "समाप्ति के दिन"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "app": {
+    "name": "AnnapurnaShelf",
+    "subtitle": "Zero-Waste Smart Pantry · SDG 2 & 12"
+  },
+  "nav": {
+    "dashboard": "Pantry",
+    "add": "Add Item",
+    "community": "Share",
+    "profile": "Settings"
+  },
+  "dashboard": {
+    "title": "Smart Pantry (FEFO)",
+    "savedInr": "Saved Value",
+    "savedKg": "Food Rescued",
+    "itemsRescued": "Items Rescued",
+    "useFirstTitle": "Use First · Expiring Soon",
+    "useFirstSubtitle": "Cook these items within 48 hours to prevent spoilage",
+    "recipeSuggestion": "Quick Idea: Masala Curd Rice, Uttapam, or Stir-fry Paneer",
+    "filters": {
+      "all": "All",
+      "expiringSoon": "Expiring ≤2d",
+      "fridge": "Fridge"
+    },
+    "fefoSorted": "Sorted by FEFO (Earliest Expiry First)",
+    "opened": "Opened",
+    "sealed": "Sealed",
+    "markUsed": "Mark Used",
+    "expiresToday": "Expires today",
+    "expiredDaysAgo": "Expired {{count}}d ago",
+    "expiresInDays": "{{count}}d left",
+    "empty": "No items match this filter.",
+    "addedBy": "By {{name}}",
+    "source": {
+      "ocr": "OCR",
+      "manual": "Manual",
+      "indian_db_fallback": "Indian DB"
+    },
+    "storage": {
+      "fridge": "Fridge",
+      "pantry": "Pantry",
+      "freezer": "Freezer"
+    }
+  },
+  "addItem": {
+    "title": "Add Pantry Item",
+    "subtitle": "Scan barcode, capture expiry date via OCR, or use Indian shelf-life fallback.",
+    "scanBarcodeBtn": "Simulate Camera Barcode Scan",
+    "ocrCaptureBtn": "Simulate OCR Expiry Capture",
+    "autoIndianDbBtn": "Auto Indian DB",
+    "existingMatchTitle": "Already on your shelf!",
+    "existingMatchDesc": "{{name}} ({{qty}} {{unit}} in {{storage}}) — saving will merge quantities.",
+    "ocrSuccess": "OCR detected expiry date {{date}} (Batch {{batch}})",
+    "indianDbApplied": "Indian DB estimated {{days}} days in {{storage}} ({{label}})",
+    "fields": {
+      "barcode": "Barcode (optional)",
+      "name": "Item Name",
+      "namePlaceholder": "e.g., Curd / Dahi, Idli Batter, Nandini Milk",
+      "category": "Category",
+      "quantity": "Quantity",
+      "unit": "Unit",
+      "storage": "Storage Location",
+      "expiryDate": "Expiry Date (Manual Picker / Auto)",
+      "valueInr": "Est. Value (₹)",
+      "weightKg": "Weight (kg)",
+      "batchCode": "Batch Code (optional)"
+    },
+    "submit": "Save to Pantry",
+    "savedToast": "Saved {{name}} to pantry!",
+    "mergedToast": "Merged quantity with existing {{name}}!"
+  },
+  "community": {
+    "title": "Campus & Local Sharing",
+    "subtitle": "Give away surplus food or fulfill requests before expiry.",
+    "giveaway": "Giveaway",
+    "request": "Food Request",
+    "claimBtn": "Claim Surplus",
+    "fulfillBtn": "Fulfill Request",
+    "claimed": "Claimed by {{name}}",
+    "fulfilled": "Fulfilled by {{name}}",
+    "newPostTitle": "Post Surplus Giveaway",
+    "postBtn": "Post to Community"
+  },
+  "profile": {
+    "title": "Profile & Alerts",
+    "subtitle": "Configure workspace mode, shared members, language, and expiry reminders.",
+    "accountMode": "Account Mode",
+    "modes": {
+      "household": "Household",
+      "hostel": "Hostel",
+      "bulk_canteen": "Bulk Canteen"
+    },
+    "members": "Shared Members",
+    "language": "App Language",
+    "alerts": "Expiry Alert Schedule",
+    "alert3d": "3 Days Before Expiry",
+    "alert1d": "1 Day Before Expiry",
+    "alert0d": "On Expiry Day"
+  }
+}
