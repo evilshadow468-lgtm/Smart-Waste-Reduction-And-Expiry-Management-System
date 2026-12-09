@@ -45,11 +45,11 @@
   "addItem": {
     "title": "ಹೊಸ ಆಹಾರ ವಸ್ತು ಸೇರಿಸಿ",
     "subtitle": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್, OCR ದಿನಾಂಕ ಸೆರೆಹಿಡಿಯುವಿಕೆ ಅಥವಾ ಭಾರತೀಯ ಶೆಲ್ಫ್-ಲೈಫ್ DB ಬಳಸಿ.",
-    "scanBarcodeBtn": "ಕ್ಯಾಮೆರಾ ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಸಿಮ್ಯುಲೇಟ್",
-    "ocrCaptureBtn": "OCR ಮುಕ್ತಾಯ ದಿನಾಂಕ ಸಿಮ್ಯುಲೇಟ್",
+    "scanBarcodeBtn": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ (ಕ್ಯಾಮೆರಾ)",
+    "ocrCaptureBtn": "ಮುಕ್ತಾಯ ದಿನಾಂಕ (OCR)",
     "autoIndianDbBtn": "ಆಟೋ ಭಾರತೀಯ DB",
-    "existingMatchTitle": "ಈಗಾಗಲೇ ನಿಮ್ಮ ಶೆಲ್ಫ್‌ನಲ್ಲಿದೆ!",
-    "existingMatchDesc": "{{name}} ({{qty}} {{unit}}, {{storage}}) — ಉಳಿಸಿದರೆ ಪ್ರಮಾಣ ಸೇರುತ್ತದೆ.",
+    "existingMatchTitle": "ಈಗಾಗಲೇ ಶೆಲ್ಫ್‌ನಲ್ಲಿದೆ (ಪ್ರಮಾಣ: {{qty}} {{unit}}) — +1 ಸೇರಿಸಲಾಗುತ್ತದೆ",
+    "existingMatchDesc": "{{storage}} ನಲ್ಲಿರುವ {{name}} — ಉಳಿಸಿದರೆ ಪ್ರಮಾಣ ಸೇರುತ್ತದೆ.",
     "ocrSuccess": "OCR ಗುರುತಿಸಿದ ದಿನಾಂಕ: {{date}} (ಬ್ಯಾಚ್ {{batch}})",
     "indianDbApplied": "ಭಾರತೀಯ DB ಅಂದಾಜು: {{storage}} ನಲ್ಲಿ {{days}} ದಿನಗಳು ({{label}})",
     "fields": {

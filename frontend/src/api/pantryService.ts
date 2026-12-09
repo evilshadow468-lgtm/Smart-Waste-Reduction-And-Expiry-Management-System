@@ -1,5 +1,6 @@
 import {
   addDaysToDate,
+  estimateExpiryFromIndianDB,
   formatIsoDate,
   getDaysUntilExpiry,
   matchIndianShelfLifeEntry,
@@ -13,7 +14,9 @@ import {
 import type {
   BarcodeCatalogMatch,
   CommunityPost,
+  ExpirySource,
   PantryItem,
+  StorageType,
   UserProfile,
 } from '../types'
 import { apiRequest, USE_MOCK } from './client'
@@ -48,6 +51,10 @@ export interface UpsertPantryInput {
 export interface BarcodeLookupResult {
   catalogMatch?: BarcodeCatalogMatch
   existingItem?: PantryItem
+  source?: 'shelf' | 'openfoodfacts' | 'indian_cache' | 'not_found'
+  estimatedExpiryDate?: string
+  expirySource?: ExpirySource
+  shelfLifeTip?: string
 }
 
 export interface UpsertResult {
@@ -107,25 +114,274 @@ export async function getItems(): Promise<PantryItem[]> {
   return mockItems.map((item) => ({ ...item }))
 }
 
+interface OpenFoodFactsProduct {
+  product_name?: string
+  product_name_en?: string
+  generic_name?: string
+  brands?: string
+  categories?: string
+  categories_tags?: string[]
+  quantity?: string
+  product_quantity?: number | string
+  product_quantity_unit?: string
+  expiration_date?: string
+}
+
+interface OpenFoodFactsResponse {
+  status?: number
+  product?: OpenFoodFactsProduct
+}
+
+function inferStorageFromProduct(name: string, categoriesText: string): StorageType {
+  const combined = `${name} ${categoriesText}`.toLowerCase()
+  if (
+    combined.includes('frozen') ||
+    combined.includes('ice cream') ||
+    combined.includes('ice-cream')
+  ) {
+    return 'freezer'
+  }
+  if (
+    combined.includes('milk') ||
+    combined.includes('curd') ||
+    combined.includes('dahi') ||
+    combined.includes('yogurt') ||
+    combined.includes('paneer') ||
+    combined.includes('butter') ||
+    combined.includes('cheese') ||
+    combined.includes('batter') ||
+    combined.includes('fresh') ||
+    combined.includes('dairy') ||
+    combined.includes('refrigerated')
+  ) {
+    return 'fridge'
+  }
+  return 'pantry'
+}
+
+function parseWeightKgAndUnit(product: OpenFoodFactsProduct): {
+  weightKg: number
+  unit: string
+} {
+  const rawQtyText = product.quantity?.trim()
+  const numericQty = Number(product.product_quantity)
+  const rawUnit = product.product_quantity_unit?.trim().toLowerCase()
+
+  if (!Number.isNaN(numericQty) && numericQty > 0 && rawUnit) {
+    if (rawUnit === 'g' || rawUnit === 'ml') {
+      return {
+        weightKg: Number(Math.max(0.05, numericQty / 1000).toFixed(2)),
+        unit: `pack (${numericQty}${rawUnit})`,
+      }
+    }
+    if (rawUnit === 'kg' || rawUnit === 'l') {
+      return {
+        weightKg: Number(numericQty.toFixed(2)),
+        unit: `pack (${numericQty}${rawUnit})`,
+      }
+    }
+  }
+
+  if (rawQtyText) {
+    const match = rawQtyText.match(/(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b/i)
+    if (match) {
+      const value = Number(match[1])
+      const u = match[2].toLowerCase()
+      const weightKg =
+        u === 'kg' || u === 'l'
+          ? Number(value.toFixed(2))
+          : Number(Math.max(0.05, value / 1000).toFixed(2))
+      return {
+        weightKg,
+        unit: `pack (${rawQtyText})`,
+      }
+    }
+    return { weightKg: 0.5, unit: rawQtyText }
+  }
+
+  return { weightKg: 0.5, unit: 'pack' }
+}
+
+function parseOffExpirationDate(raw?: string): string | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoMatch) return trimmed
+
+  const dmyMatch = trimmed.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/)
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1])
+    const month = Number(dmyMatch[2]) - 1
+    const year =
+      dmyMatch[3].length === 2 ? 2000 + Number(dmyMatch[3]) : Number(dmyMatch[3])
+    const d = new Date(year, month, day)
+    if (!Number.isNaN(d.getTime())) {
+      return formatIsoDate(d)
+    }
+  }
+  return undefined
+}
+
+async function fetchOpenFoodFactsProduct(
+  barcode: string,
+): Promise<OpenFoodFactsProduct | null> {
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 3500)
+
+  try {
+    const response = await fetch(
+      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json`,
+      { signal: controller.signal },
+    )
+    if (!response.ok) return null
+    const data = (await response.json()) as OpenFoodFactsResponse
+    if (data.status !== 1 || !data.product) return null
+    return data.product
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
+}
+
 export async function lookupBarcode(
   barcode: string,
 ): Promise<BarcodeLookupResult> {
   const cleanCode = barcode.trim()
+  if (!cleanCode) {
+    return { source: 'not_found' }
+  }
+
+  const currentItems = USE_MOCK ? mockItems : await getItems()
+
+  // 1. Check existing pantry items first by barcode
+  const existingByBarcode = findMatchingItem(currentItems, cleanCode)
+  const localCacheMatch = MOCK_BARCODE_CATALOG.find(
+    (entry) => entry.barcode === cleanCode,
+  )
+
+  if (existingByBarcode) {
+    const fallbackEst = estimateExpiryFromIndianDB(
+      existingByBarcode.name,
+      existingByBarcode.storage,
+    )
+    return {
+      existingItem: { ...existingByBarcode },
+      catalogMatch: localCacheMatch
+        ? { ...localCacheMatch }
+        : {
+            barcode: cleanCode,
+            name: existingByBarcode.name,
+            category: existingByBarcode.category,
+            defaultUnit: existingByBarcode.unit,
+            defaultStorage: existingByBarcode.storage,
+            estimatedValueInr: existingByBarcode.estimatedValueInr,
+            weightKg: existingByBarcode.weightKg,
+            defaultShelfLifeDays: fallbackEst.shelfLifeDays,
+          },
+      source: 'shelf',
+      estimatedExpiryDate: existingByBarcode.expiryDate,
+      expirySource: existingByBarcode.expirySource,
+      shelfLifeTip: fallbackEst.quickTip,
+    }
+  }
+
+  // 2. Query Open Food Facts API (with fast fallback to local Indian barcode cache)
+  const offProduct = await fetchOpenFoodFactsProduct(cleanCode)
+  if (offProduct) {
+    const rawName =
+      offProduct.product_name ||
+      offProduct.product_name_en ||
+      offProduct.generic_name ||
+      localCacheMatch?.name ||
+      `Product ${cleanCode}`
+    const brandPrefix =
+      offProduct.brands &&
+      !rawName.toLowerCase().includes(offProduct.brands.split(',')[0].trim().toLowerCase())
+        ? `${offProduct.brands.split(',')[0].trim()} `
+        : ''
+    const resolvedName = `${brandPrefix}${rawName}`.trim()
+
+    const categoriesText =
+      offProduct.categories || offProduct.categories_tags?.join(' ') || ''
+    const primaryCategory =
+      offProduct.categories?.split(',')[0]?.trim() ||
+      localCacheMatch?.category ||
+      'Packaged Food'
+
+    const suggestedStorage = inferStorageFromProduct(resolvedName, categoriesText)
+    const { weightKg, unit } = parseWeightKgAndUnit(offProduct)
+    const offExpiry = parseOffExpirationDate(offProduct.expiration_date)
+    const indianEstimate = estimateExpiryFromIndianDB(
+      resolvedName,
+      suggestedStorage,
+    )
+
+    const resolvedExpiry = offExpiry ?? indianEstimate.expiryDate
+    const resolvedExpirySource: ExpirySource = offExpiry
+      ? 'manual'
+      : 'indian_db_fallback'
+
+    const matchedOnShelfByName = findMatchingItem(
+      currentItems,
+      undefined,
+      resolvedName,
+    )
+
+    return {
+      existingItem: matchedOnShelfByName
+        ? { ...matchedOnShelfByName }
+        : undefined,
+      catalogMatch: {
+        barcode: cleanCode,
+        name: resolvedName,
+        category: primaryCategory,
+        defaultUnit: unit,
+        defaultStorage: suggestedStorage,
+        estimatedValueInr: localCacheMatch?.estimatedValueInr ?? 60,
+        weightKg,
+        defaultShelfLifeDays: indianEstimate.shelfLifeDays,
+      },
+      source: 'openfoodfacts',
+      estimatedExpiryDate: resolvedExpiry,
+      expirySource: resolvedExpirySource,
+      shelfLifeTip: indianEstimate.quickTip,
+    }
+  }
+
+  // 3. Fallback to local Indian barcode cache
+  if (localCacheMatch) {
+    const existingByName = findMatchingItem(
+      currentItems,
+      cleanCode,
+      localCacheMatch.name,
+    )
+    const indianEstimate = estimateExpiryFromIndianDB(
+      localCacheMatch.name,
+      localCacheMatch.defaultStorage,
+    )
+    const estimatedExpiryDate = addDaysToDate(
+      new Date(),
+      localCacheMatch.defaultShelfLifeDays || indianEstimate.shelfLifeDays,
+    )
+
+    return {
+      catalogMatch: { ...localCacheMatch },
+      existingItem: existingByName ? { ...existingByName } : undefined,
+      source: 'indian_cache',
+      estimatedExpiryDate,
+      expirySource: 'indian_db_fallback',
+      shelfLifeTip: indianEstimate.quickTip,
+    }
+  }
+
   if (!USE_MOCK) {
     return apiRequest<BarcodeLookupResult>('/pantry/barcode-lookup', {
       query: { barcode: cleanCode },
     })
   }
 
-  const catalogMatch = MOCK_BARCODE_CATALOG.find(
-    (entry) => entry.barcode === cleanCode,
-  )
-  const existingItem = findMatchingItem(mockItems, cleanCode, catalogMatch?.name)
-
-  return {
-    catalogMatch: catalogMatch ? { ...catalogMatch } : undefined,
-    existingItem: existingItem ? { ...existingItem } : undefined,
-  }
+  return { source: 'not_found' }
 }
 
 export async function upsertItem(

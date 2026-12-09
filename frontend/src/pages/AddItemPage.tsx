@@ -5,24 +5,33 @@ import {
   Camera,
   CheckCircle2,
   DatabaseZap,
+  Loader2,
   ScanLine,
+  Search,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { lookupBarcode, upsertItem } from '../api/pantryService'
+import { CameraBarcodeScanner } from '../components/scanner/CameraBarcodeScanner'
+import {
+  CameraExpiryOcr,
+  type OcrExpiryResult,
+} from '../components/scanner/CameraExpiryOcr'
 import {
   addDaysToDate,
   estimateExpiryFromIndianDB,
 } from '../data/indianShelfLife'
-import { MOCK_BARCODE_CATALOG } from '../data/mockData'
 import type { ExpirySource, PantryItem, StorageType } from '../types'
 
 export function AddItemPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
 
-  const [scanIndex, setScanIndex] = useState(0)
+  const [showBarcodeScanner, setShowBarcodeScanner] = useState(false)
+  const [showOcrScanner, setShowOcrScanner] = useState(false)
+  const [isLookingUp, setIsLookingUp] = useState(false)
+
   const [barcode, setBarcode] = useState('')
   const [name, setName] = useState('')
   const [category, setCategory] = useState('Dairy')
@@ -40,46 +49,103 @@ export function AddItemPage() {
   const [submitMessage, setSubmitMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Camera barcode scan simulation hook
-  const handleSimulateBarcodeScan = async () => {
-    const sample =
-      MOCK_BARCODE_CATALOG[scanIndex % MOCK_BARCODE_CATALOG.length]
-    setScanIndex((prev) => prev + 1)
+  const handleBarcodeLookup = async (codeToLookup: string) => {
+    const cleanCode = codeToLookup.trim()
+    if (!cleanCode) return
 
-    const result = await lookupBarcode(sample.barcode)
-    setBarcode(sample.barcode)
+    setBarcode(cleanCode)
+    setIsLookingUp(true)
+    setStatusBanner(null)
 
-    if (result.catalogMatch) {
-      setName(result.catalogMatch.name)
-      setCategory(result.catalogMatch.category)
-      setUnit(result.catalogMatch.defaultUnit)
-      setStorage(result.catalogMatch.defaultStorage)
-      setEstimatedValueInr(result.catalogMatch.estimatedValueInr)
-      setWeightKg(result.catalogMatch.weightKg)
-      setExpiryDate(
-        addDaysToDate(new Date(), result.catalogMatch.defaultShelfLifeDays),
-      )
-      setExpirySource('manual')
-    }
+    try {
+      const result = await lookupBarcode(cleanCode)
 
-    if (result.existingItem) {
-      setExistingMatch(result.existingItem)
-      setStatusBanner(null)
-    } else {
+      if (result.existingItem) {
+        setExistingMatch(result.existingItem)
+        setName(result.existingItem.name)
+        setCategory(result.existingItem.category)
+        setUnit(result.existingItem.unit)
+        setStorage(result.existingItem.storage)
+        setQuantity(1)
+        setEstimatedValueInr(
+          result.catalogMatch?.estimatedValueInr ??
+            Math.max(
+              10,
+              Math.round(
+                result.existingItem.estimatedValueInr /
+                  Math.max(1, result.existingItem.quantity),
+              ),
+            ),
+        )
+        setWeightKg(
+          result.catalogMatch?.weightKg ??
+            Number(
+              Math.max(
+                0.1,
+                result.existingItem.weightKg /
+                  Math.max(1, result.existingItem.quantity),
+              ).toFixed(2),
+            ),
+        )
+        setExpiryDate(
+          result.estimatedExpiryDate ?? result.existingItem.expiryDate,
+        )
+        setExpirySource(
+          result.expirySource ?? result.existingItem.expirySource,
+        )
+        return
+      }
+
       setExistingMatch(null)
-      setStatusBanner(`Scanned barcode ${sample.barcode}: ${sample.name}`)
+
+      if (result.catalogMatch) {
+        setName(result.catalogMatch.name)
+        setCategory(result.catalogMatch.category)
+        setUnit(result.catalogMatch.defaultUnit)
+        setStorage(result.catalogMatch.defaultStorage)
+        setEstimatedValueInr(result.catalogMatch.estimatedValueInr)
+        setWeightKg(result.catalogMatch.weightKg)
+        setExpiryDate(
+          result.estimatedExpiryDate ??
+            addDaysToDate(new Date(), result.catalogMatch.defaultShelfLifeDays),
+        )
+        setExpirySource(result.expirySource ?? 'indian_db_fallback')
+
+        const sourceLabel =
+          result.source === 'openfoodfacts'
+            ? 'Open Food Facts'
+            : 'Indian Barcode Cache'
+        setStatusBanner(
+          `Found via ${sourceLabel}: ${result.catalogMatch.name}${
+            result.shelfLifeTip ? ` · ${result.shelfLifeTip}` : ''
+          }`,
+        )
+      } else {
+        setStatusBanner(
+          `Barcode ${cleanCode} not found in Open Food Facts or local cache. Enter the item name and use "Auto Indian DB" or scan the expiry stamp.`,
+        )
+      }
+    } finally {
+      setIsLookingUp(false)
     }
   }
 
-  // OCR expiry date photo capture hook
-  const handleSimulateOcrCapture = () => {
-    const detectedDate = addDaysToDate(new Date(), 3)
-    const detectedBatch = `OCR-KA-${Math.floor(100 + Math.random() * 900)}`
-    setExpiryDate(detectedDate)
+  const handleBarcodeScanned = (scannedCode: string) => {
+    setShowBarcodeScanner(false)
+    void handleBarcodeLookup(scannedCode)
+  }
+
+  const handleOcrDetected = (result: OcrExpiryResult) => {
+    setShowOcrScanner(false)
+    setExpiryDate(result.expiryDate)
     setExpirySource('ocr')
-    setBatchCode(detectedBatch)
+    if (result.batchCode) {
+      setBatchCode(result.batchCode)
+    }
     setStatusBanner(
-      t('addItem.ocrSuccess', { date: detectedDate, batch: detectedBatch }),
+      `OCR detected expiry date ${result.expiryDate} (from "${result.rawMatch}")${
+        result.batchCode ? ` · Batch ${result.batchCode}` : ''
+      }`,
     )
   }
 
@@ -146,12 +212,12 @@ export function AddItemPage() {
         <p className="mt-0.5 text-xs text-stone-500">{t('addItem.subtitle')}</p>
       </div>
 
-      {/* Simulation Hooks Toolbar */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {/* Real Camera Barcode & OCR Scanners */}
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => void handleSimulateBarcodeScan()}
-          className="flex items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-xs font-semibold text-stone-800 shadow-xs transition-colors hover:bg-stone-100"
+          onClick={() => setShowBarcodeScanner(true)}
+          className="flex items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-900 shadow-xs transition-colors hover:bg-emerald-100"
         >
           <ScanLine className="h-4 w-4 text-emerald-600" />
           <span>{t('addItem.scanBarcodeBtn')}</span>
@@ -159,20 +225,33 @@ export function AddItemPage() {
 
         <button
           type="button"
-          onClick={handleSimulateOcrCapture}
-          className="flex items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-xs font-semibold text-stone-800 shadow-xs transition-colors hover:bg-stone-100"
+          onClick={() => setShowOcrScanner(true)}
+          className="flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2.5 text-xs font-bold text-sky-900 shadow-xs transition-colors hover:bg-sky-100"
         >
           <Camera className="h-4 w-4 text-sky-600" />
           <span>{t('addItem.ocrCaptureBtn')}</span>
         </button>
       </div>
 
+      {/* Barcode Lookup Loading Indicator */}
+      {isLookingUp && (
+        <div className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-white p-3 text-xs font-semibold text-stone-700">
+          <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+          <span>Looking up barcode in shelf & Open Food Facts...</span>
+        </div>
+      )}
+
       {/* Existing Shelf Match Alert */}
       {existingMatch && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div>
-            <p className="font-bold">{t('addItem.existingMatchTitle')}</p>
+            <p className="font-bold">
+              {t('addItem.existingMatchTitle', {
+                qty: existingMatch.quantity,
+                unit: existingMatch.unit,
+              })}
+            </p>
             <p className="mt-0.5">
               {t('addItem.existingMatchDesc', {
                 name: existingMatch.name,
@@ -185,7 +264,7 @@ export function AddItemPage() {
         </div>
       )}
 
-      {/* Status Banner for OCR / Indian DB */}
+      {/* Status Banner for OpenFoodFacts / OCR / Indian DB */}
       {statusBanner && (
         <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
@@ -203,13 +282,24 @@ export function AddItemPage() {
             <Barcode className="h-3.5 w-3.5 text-stone-400" />
             <span>{t('addItem.fields.barcode')}</span>
           </label>
-          <input
-            type="text"
-            value={barcode}
-            onChange={(e) => setBarcode(e.target.value)}
-            placeholder="8901725111014"
-            className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
-          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+              placeholder="8901725111014"
+              className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+            />
+            <button
+              type="button"
+              disabled={!barcode.trim() || isLookingUp}
+              onClick={() => void handleBarcodeLookup(barcode)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-stone-200 bg-stone-100 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-200 disabled:opacity-50"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Lookup</span>
+            </button>
+          </div>
         </div>
 
         <div>
@@ -367,6 +457,21 @@ export function AddItemPage() {
           {t('addItem.submit')}
         </button>
       </form>
+
+      {/* Camera Modals */}
+      {showBarcodeScanner && (
+        <CameraBarcodeScanner
+          onScanSuccess={handleBarcodeScanned}
+          onClose={() => setShowBarcodeScanner(false)}
+        />
+      )}
+
+      {showOcrScanner && (
+        <CameraExpiryOcr
+          onExpiryDetected={handleOcrDetected}
+          onClose={() => setShowOcrScanner(false)}
+        />
+      )}
     </div>
   )
 }

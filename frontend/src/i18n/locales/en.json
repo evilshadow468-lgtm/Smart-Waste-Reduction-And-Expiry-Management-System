@@ -45,11 +45,11 @@
   "addItem": {
     "title": "Add Pantry Item",
     "subtitle": "Scan barcode, capture expiry date via OCR, or use Indian shelf-life fallback.",
-    "scanBarcodeBtn": "Simulate Camera Barcode Scan",
-    "ocrCaptureBtn": "Simulate OCR Expiry Capture",
+    "scanBarcodeBtn": "Scan Barcode (Camera)",
+    "ocrCaptureBtn": "Scan Expiry (OCR)",
     "autoIndianDbBtn": "Auto Indian DB",
-    "existingMatchTitle": "Already on your shelf!",
-    "existingMatchDesc": "{{name}} ({{qty}} {{unit}} in {{storage}}) — saving will merge quantities.",
+    "existingMatchTitle": "Already on shelf (qty: {{qty}} {{unit}}) — will add +1",
+    "existingMatchDesc": "{{name}} in {{storage}} — saving will merge quantity with your existing shelf item.",
     "ocrSuccess": "OCR detected expiry date {{date}} (Batch {{batch}})",
     "indianDbApplied": "Indian DB estimated {{days}} days in {{storage}} ({{label}})",
     "fields": {

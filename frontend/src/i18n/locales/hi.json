@@ -45,11 +45,11 @@
   "addItem": {
     "title": "नया पैंट्री आइटम जोड़ें",
     "subtitle": "बारकोड स्कैन करें, OCR से तारीख पकड़ें, या भारतीय शेल्फ-लाइफ DB का उपयोग करें।",
-    "scanBarcodeBtn": "कैमरा बारकोड स्कैन सिमुलेट करें",
-    "ocrCaptureBtn": "OCR समाप्ति तिथि फोटो सिमुलेट करें",
+    "scanBarcodeBtn": "बारकोड स्कैन (कैमरा)",
+    "ocrCaptureBtn": "समाप्ति तिथि स्कैन (OCR)",
     "autoIndianDbBtn": "ऑटो भारतीय DB",
-    "existingMatchTitle": "शेल्फ में पहले से मौजूद है!",
-    "existingMatchDesc": "{{name}} ({{qty}} {{unit}}, {{storage}}) — सहेजने पर मात्रा जुड़ जाएगी।",
+    "existingMatchTitle": "शेल्फ में पहले से मौजूद (मात्रा: {{qty}} {{unit}}) — +1 जोड़ा जाएगा",
+    "existingMatchDesc": "{{storage}} में {{name}} — सहेजने पर मात्रा जुड़ जाएगी।",
     "ocrSuccess": "OCR द्वारा प्राप्त तिथि: {{date}} (बैच {{batch}})",
     "indianDbApplied": "भारतीय DB अनुमान: {{storage}} में {{days}} दिन ({{label}})",
     "fields": {
