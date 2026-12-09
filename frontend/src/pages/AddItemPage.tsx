@@ -12,6 +12,8 @@ import {
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
+import { createWorker } from 'tesseract.js'
+import { getStoredUser } from '../api/authService'
 import { lookupBarcode, upsertItem } from '../api/pantryService'
 import { CameraBarcodeScanner } from '../components/scanner/CameraBarcodeScanner'
 import {
@@ -24,13 +26,158 @@ import {
 } from '../data/indianShelfLife'
 import type { ExpirySource, PantryItem, StorageType } from '../types'
 
+function normalizeYear(rawYear: string): number {
+  const n = Number(rawYear)
+  if (rawYear.length === 2) {
+    return n >= 70 ? 1900 + n : 2000 + n
+  }
+  return n
+}
+
+function toIsoDate(year: number, month: number, day: number): string | null {
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    year < 2020 ||
+    year > 2040
+  ) {
+    return null
+  }
+  const d = new Date(Date.UTC(year, month - 1, day))
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return null
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+function extractExpiryDateFromOcrText(rawText: string): string | null {
+  const cleaned = rawText
+    .toUpperCase()
+    .replace(/[|]/g, '/')
+    .replace(/(?<=\d)[O](?=\d)/g, '0')
+    .replace(/(?<=\d)[I](?=\d)/g, '1')
+    .replace(/(?<=\d)[S](?=\d)/g, '5')
+
+  const dmyMatches = [
+    ...cleaned.matchAll(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g),
+  ]
+  for (const m of dmyMatches) {
+    const iso = toIsoDate(
+      normalizeYear(m[3]),
+      Number(m[2]),
+      Number(m[1]),
+    )
+    if (iso) return iso
+  }
+
+  const ymdMatches = [
+    ...cleaned.matchAll(/\b(\d{4})[./-](\d{1,2})[./-](\d{1,2})\b/g),
+  ]
+  for (const m of ymdMatches) {
+    const iso = toIsoDate(Number(m[1]), Number(m[2]), Number(m[3]))
+    if (iso) return iso
+  }
+
+  const myMatches = [
+    ...cleaned.matchAll(/\b(0?[1-9]|1[0-2])[./-](20\d{2})\b/g),
+  ]
+  for (const m of myMatches) {
+    const month = Number(m[1])
+    const year = Number(m[2])
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const iso = toIsoDate(year, month, lastDay)
+    if (iso) return iso
+  }
+
+  const months: Record<string, number> = {
+    JAN: 1,
+    FEB: 2,
+    MAR: 3,
+    APR: 4,
+    MAY: 5,
+    JUN: 6,
+    JUL: 7,
+    AUG: 8,
+    SEP: 9,
+    OCT: 10,
+    NOV: 11,
+    DEC: 12,
+  }
+  const namedMatches = [
+    ...cleaned.matchAll(
+      /\b(?:(\d{1,2})\s+)?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[\s,/-]+(\d{2,4})\b/g,
+    ),
+  ]
+  for (const m of namedMatches) {
+    const month = months[m[2]]
+    const year = normalizeYear(m[3])
+    const day = m[1]
+      ? Number(m[1])
+      : new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const iso = toIsoDate(year, month, day)
+    if (iso) return iso
+  }
+
+  return null
+}
+
+function buildEnhancedCanvas(file: File): Promise<HTMLCanvasElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const targetWidth = Math.min(1600, Math.max(900, img.naturalWidth * 2))
+      const scale = targetWidth / Math.max(1, img.naturalWidth)
+      const targetHeight = Math.max(240, Math.round(img.naturalHeight * scale))
+
+      const canvas = document.createElement('canvas')
+      canvas.width = targetWidth
+      canvas.height = targetHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        resolve(canvas)
+        return
+      }
+
+      ctx.filter = 'grayscale(100%) contrast(180%) brightness(105%)'
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
+
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      const data = imageData.data
+      for (let i = 0; i < data.length; i += 4) {
+        const avg = (data[i] + data[i + 1] + data[i + 2]) / 3
+        const val = avg > 145 ? 255 : avg < 95 ? 0 : avg
+        data[i] = val
+        data[i + 1] = val
+        data[i + 2] = val
+      }
+      ctx.putImageData(imageData, 0, 0)
+      resolve(canvas)
+    }
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url)
+      reject(err)
+    }
+    img.src = url
+  })
+}
+
 export function AddItemPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const currentUser = getStoredUser()
 
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false)
   const [showOcrScanner, setShowOcrScanner] = useState(false)
   const [isLookingUp, setIsLookingUp] = useState(false)
+  const [isReadingPhotoOcr, setIsReadingPhotoOcr] = useState(false)
 
   const [barcode, setBarcode] = useState('')
   const [name, setName] = useState('')
@@ -137,19 +284,57 @@ export function AddItemPage() {
 
   const handleOcrDetected = (result: OcrExpiryResult) => {
     setShowOcrScanner(false)
-    setExpiryDate(result.expiryDate)
+    const parsedFromMatch = extractExpiryDateFromOcrText(result.rawMatch)
+    const finalExpiry = parsedFromMatch || result.expiryDate
+    setExpiryDate(finalExpiry)
     setExpirySource('ocr')
     if (result.batchCode) {
       setBatchCode(result.batchCode)
     }
     setStatusBanner(
-      `OCR detected expiry date ${result.expiryDate} (from "${result.rawMatch}")${
+      `OCR detected expiry date ${finalExpiry} (from "${result.rawMatch}")${
         result.batchCode ? ` · Batch ${result.batchCode}` : ''
       }`,
     )
   }
 
-  // Auto Indian DB fallback button
+  const handlePhotoExpiryUpload = async (file: File) => {
+    setIsReadingPhotoOcr(true)
+    setStatusBanner(null)
+    let worker: Awaited<ReturnType<typeof createWorker>> | null = null
+    try {
+      const canvas = await buildEnhancedCanvas(file)
+      worker = await createWorker('eng')
+      await worker.setParameters({
+        tessedit_char_whitelist: '0123456789/.-ABCDEFGHIJKLMNOPQRSTUVWXYZ ',
+      })
+      const { data } = await worker.recognize(canvas)
+      const rawText = (data.text || '').trim()
+      const detectedIso = extractExpiryDateFromOcrText(rawText)
+
+      if (detectedIso) {
+        setExpiryDate(detectedIso)
+        setExpirySource('ocr')
+        setStatusBanner(
+          `OCR detected expiry date ${detectedIso} from photo.`,
+        )
+      } else {
+        setStatusBanner(
+          `Could not clearly read a date from photo${
+            rawText ? ` (read: "${rawText.slice(0, 60)}")` : ''
+          }. Try cropping closer to the date or pick it manually.`,
+        )
+      }
+    } catch {
+      setStatusBanner('Photo OCR failed. Please pick the expiry date manually.')
+    } finally {
+      if (worker) {
+        await worker.terminate()
+      }
+      setIsReadingPhotoOcr(false)
+    }
+  }
+
   const handleAutoIndianDb = () => {
     const queryName = name.trim() || 'Curd / Dahi'
     const estimate = estimateExpiryFromIndianDB(queryName, storage)
@@ -186,7 +371,7 @@ export function AddItemPage() {
         estimatedValueInr: Number(estimatedValueInr) || 0,
         weightKg: Number(weightKg) || 0.25,
         batchCode: batchCode || undefined,
-        addedBy: 'Ullas P',
+        addedBy: currentUser?.name || 'User',
       })
 
       setSubmitMessage(
@@ -212,7 +397,6 @@ export function AddItemPage() {
         <p className="mt-0.5 text-xs text-stone-500">{t('addItem.subtitle')}</p>
       </div>
 
-      {/* Real Camera Barcode & OCR Scanners */}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -233,15 +417,39 @@ export function AddItemPage() {
         </button>
       </div>
 
-      {/* Barcode Lookup Loading Indicator */}
-      {isLookingUp && (
+      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-sky-300 bg-white px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50">
+        <Camera className="h-3.5 w-3.5 text-sky-600" />
+        <span>
+          {isReadingPhotoOcr
+            ? 'Reading date from photo...'
+            : 'Upload / Snap Expiry Photo (High-Contrast OCR)'}
+        </span>
+        <input
+          type="file"
+          accept="image/*"
+          disabled={isReadingPhotoOcr}
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) {
+              void handlePhotoExpiryUpload(file)
+            }
+            e.target.value = ''
+          }}
+          className="hidden"
+        />
+      </label>
+
+      {(isLookingUp || isReadingPhotoOcr) && (
         <div className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-white p-3 text-xs font-semibold text-stone-700">
           <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-          <span>Looking up barcode in shelf & Open Food Facts...</span>
+          <span>
+            {isReadingPhotoOcr
+              ? 'Enhancing image contrast and reading expiry date...'
+              : 'Looking up barcode in shelf & Open Food Facts...'}
+          </span>
         </div>
       )}
 
-      {/* Existing Shelf Match Alert */}
       {existingMatch && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
@@ -264,7 +472,6 @@ export function AddItemPage() {
         </div>
       )}
 
-      {/* Status Banner for OpenFoodFacts / OCR / Indian DB */}
       {statusBanner && (
         <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
@@ -272,7 +479,6 @@ export function AddItemPage() {
         </div>
       )}
 
-      {/* Form */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs"
@@ -373,7 +579,6 @@ export function AddItemPage() {
           </div>
         </div>
 
-        {/* Expiry Date + Auto Indian DB Button */}
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
@@ -458,7 +663,6 @@ export function AddItemPage() {
         </button>
       </form>
 
-      {/* Camera Modals */}
       {showBarcodeScanner && (
         <CameraBarcodeScanner
           onScanSuccess={handleBarcodeScanned}

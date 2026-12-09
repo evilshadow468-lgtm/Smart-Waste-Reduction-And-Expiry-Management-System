@@ -24,6 +24,9 @@ Open a terminal in VS Code and run:
     cd src
     uvicorn main:app --reload --port 8000
 
+    For using on phone, do:
+    uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
 Verify the backend is running:
 - Health check: http://127.0.0.1:8000/health  -> returns {"status": "ok"}
 - API Docs (Swagger UI): http://127.0.0.1:8000/docs
@@ -36,6 +39,9 @@ Keep the backend terminal running. Open a SECOND terminal in VS Code and run:
     cd frontend
     npm install
     npm run dev
+
+    For using on phone, do:
+    npm run dev -- --host 0.0.0.0
 
 Verify the frontend is running:
 - Open the local URL printed in the terminal (default: http://localhost:5173)
