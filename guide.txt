@@ -1,0 +1,70 @@
+================================================================================
+SMART FOOD WASTE REDUCTION & EXPIRY MANAGEMENT SYSTEM
+HOW TO RUN THE APPLICATION (LOCAL DEVELOPMENT)
+================================================================================
+
+PREREQUISITES
+--------------------------------------------------------------------------------
+1. Python 3.12+ installed (with pip available in your terminal)
+2. Node.js & npm installed
+3. Git / GitHub Desktop (to pull the latest repository updates)
+
+--------------------------------------------------------------------------------
+1. START THE BACKEND (FASTAPI - PORT 8000)
+--------------------------------------------------------------------------------
+Open a terminal in VS Code and run:
+
+    cd backend/src
+    pip install fastapi "uvicorn[standard]" pydantic pydantic-settings httpx
+    uvicorn main:app --reload --port 8000
+
+(Or if you have a requirements.txt inside backend/:)
+    cd backend
+    pip install -r requirements.txt
+    cd src
+    uvicorn main:app --reload --port 8000
+
+Verify the backend is running:
+- Health check: http://127.0.0.1:8000/health  -> returns {"status": "ok"}
+- API Docs (Swagger UI): http://127.0.0.1:8000/docs
+
+--------------------------------------------------------------------------------
+2. START THE FRONTEND (REACT + VITE - PORT 5173)
+--------------------------------------------------------------------------------
+Keep the backend terminal running. Open a SECOND terminal in VS Code and run:
+
+    cd frontend
+    npm install
+    npm run dev
+
+Verify the frontend is running:
+- Open the local URL printed in the terminal (default: http://localhost:5173)
+
+--------------------------------------------------------------------------------
+3. SWITCHING BETWEEN MOCK MODE & LIVE BACKEND
+--------------------------------------------------------------------------------
+File: frontend/src/api/client.ts
+
+- Live Backend Mode (connected to FastAPI on port 8000):
+    export const USE_MOCK = false
+
+- Offline / Frontend-Only Mock Mode (no backend required):
+    export const USE_MOCK = true
+
+Note: Make sure your frontend URL (e.g., http://localhost:5173) is listed in
+`cors_origins` inside `backend/src/config.py` if Vite starts on a different port.
+
+--------------------------------------------------------------------------------
+4. QUICK TROUBLESHOOTING
+--------------------------------------------------------------------------------
+- "Could not import module 'main'":
+  Make sure you ran `cd backend/src` before running `uvicorn main:app --reload --port 8000`.
+
+- CORS error in browser console:
+  Check `cors_origins` in `backend/src/config.py` and confirm it matches the exact
+  URL shown by Vite (no trailing slash).
+
+- Data resets after restarting backend:
+  Currently using in-memory storage (`backend/src/db.py`). Restarting Uvicorn
+  resets pantry items, community posts, and impact stats to initial seed data.
+================================================================================

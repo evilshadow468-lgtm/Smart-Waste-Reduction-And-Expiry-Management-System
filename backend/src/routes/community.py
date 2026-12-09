@@ -1,6 +1,6 @@
 from uuid import uuid4
 from fastapi import APIRouter, HTTPException
-from db import posts_store
+from db import get_db
 from models import (
     CommunityActionInput,
     CommunityPost,
@@ -12,11 +12,19 @@ router = APIRouter(prefix="/community", tags=["community"])
 
 @router.get("/posts", response_model=list[CommunityPost])
 async def get_community_posts() -> list[CommunityPost]:
-    return posts_store
+    db = get_db()
+    # Sort newest first using MongoDB's natural insertion order (_id descending)
+    docs = await db["community_posts"].find({}).sort("_id", -1).to_list(length=None)
+    posts: list[CommunityPost] = []
+    for doc in docs:
+        doc.pop("_id", None)
+        posts.append(CommunityPost(**doc))
+    return posts
 
 
 @router.post("/posts", response_model=CommunityPost, status_code=201)
 async def create_community_post(payload: CreateCommunityPostInput) -> CommunityPost:
+    db = get_db()
     created = CommunityPost(
         id=f"post-{uuid4().hex[:8]}",
         type=payload.type,
@@ -29,7 +37,7 @@ async def create_community_post(payload: CreateCommunityPostInput) -> CommunityP
         createdAt="Just now",
         status="open",
     )
-    posts_store.insert(0, created)
+    await db["community_posts"].insert_one(created.model_dump())
     return created
 
 
@@ -38,16 +46,20 @@ async def act_on_community_post(
     post_id: str,
     payload: CommunityActionInput,
 ) -> CommunityPost:
-    for idx, post in enumerate(posts_store):
-        if post.id == post_id:
-            next_status = "claimed" if post.type == "giveaway" else "fulfilled"
-            updated = post.model_copy(
-                update={
-                    "status": next_status,
-                    "claimedBy": payload.actorName,
-                }
-            )
-            posts_store[idx] = updated
-            return updated
+    db = get_db()
+    col = db["community_posts"]
+    doc = await col.find_one({"id": post_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Community post not found")
 
-    raise HTTPException(status_code=404, detail="Community post not found")
+    doc.pop("_id", None)
+    post = CommunityPost(**doc)
+    next_status = "claimed" if post.type == "giveaway" else "fulfilled"
+    updated = post.model_copy(
+        update={
+            "status": next_status,
+            "claimedBy": payload.actorName,
+        }
+    )
+    await col.replace_one({"id": post_id}, updated.model_dump())
+    return updated

@@ -1,7 +1,7 @@
 from datetime import date
 from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Query
-from db import items_store, profile_store
+from db import get_db
 from models import (
     BarcodeLookupResult,
     PantryItem,
@@ -16,7 +16,13 @@ router = APIRouter(prefix="/pantry", tags=["pantry"])
 
 @router.get("/items", response_model=list[PantryItem])
 async def get_items() -> list[PantryItem]:
-    return items_store
+    db = get_db()
+    docs = await db["pantry_items"].find({}).to_list(length=None)
+    items: list[PantryItem] = []
+    for doc in docs:
+        doc.pop("_id", None)
+        items.append(PantryItem(**doc))
+    return items
 
 
 @router.get("/barcode-lookup", response_model=BarcodeLookupResult)
@@ -26,7 +32,9 @@ async def barcode_lookup(barcode: str = Query(..., min_length=1)) -> BarcodeLook
 
 @router.post("/items", response_model=UpsertResult)
 async def upsert_item(payload: UpsertPantryInput) -> UpsertResult:
-    existing = find_existing_pantry_item(payload.barcode, payload.name)
+    db = get_db()
+    col = db["pantry_items"]
+    existing = await find_existing_pantry_item(payload.barcode, payload.name)
 
     if existing:
         earliest_expiry = min(payload.expiryDate, existing.expiryDate)
@@ -44,10 +52,7 @@ async def upsert_item(payload: UpsertPantryInput) -> UpsertResult:
                 "addedBy": payload.addedBy or existing.addedBy,
             }
         )
-        for idx, current in enumerate(items_store):
-            if current.id == existing.id:
-                items_store[idx] = updated
-                break
+        await col.replace_one({"id": existing.id}, updated.model_dump())
         return UpsertResult(item=updated, merged=True)
 
     is_opened = bool(payload.isOpened)
@@ -68,45 +73,56 @@ async def upsert_item(payload: UpsertPantryInput) -> UpsertResult:
         batchCode=payload.batchCode.strip() if payload.batchCode and payload.batchCode.strip() else None,
         addedBy=payload.addedBy,
     )
-    items_store.insert(0, created)
+    await col.insert_one(created.model_dump())
     return UpsertResult(item=created, merged=False)
 
 
 @router.patch("/items/{item_id}/toggle-opened", response_model=PantryItem)
 async def toggle_opened(item_id: str) -> PantryItem:
-    for idx, item in enumerate(items_store):
-        if item.id == item_id:
-            next_opened = not item.isOpened
-            updated = item.model_copy(
-                update={
-                    "isOpened": next_opened,
-                    "openedDate": date.today().isoformat() if next_opened else None,
-                    "expiryDate": (
-                        compute_shortened_opened_expiry(item)
-                        if next_opened
-                        else item.expiryDate
-                    ),
-                }
-            )
-            items_store[idx] = updated
-            return updated
+    db = get_db()
+    col = db["pantry_items"]
+    doc = await col.find_one({"id": item_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Pantry item not found")
 
-    raise HTTPException(status_code=404, detail="Pantry item not found")
+    doc.pop("_id", None)
+    item = PantryItem(**doc)
+    next_opened = not item.isOpened
+    updated = item.model_copy(
+        update={
+            "isOpened": next_opened,
+            "openedDate": date.today().isoformat() if next_opened else None,
+            "expiryDate": (
+                compute_shortened_opened_expiry(item)
+                if next_opened
+                else item.expiryDate
+            ),
+        }
+    )
+    await col.replace_one({"id": item_id}, updated.model_dump())
+    return updated
 
 
 @router.post("/items/{item_id}/consume")
 async def mark_item_used(item_id: str) -> dict[str, str]:
-    for idx, item in enumerate(items_store):
-        if item.id == item_id:
-            consumed = items_store.pop(idx)
-            stats = profile_store.impactStats
-            profile_store.impactStats = stats.model_copy(
-                update={
-                    "savedInr": round(stats.savedInr + consumed.estimatedValueInr, 2),
-                    "savedKg": round(stats.savedKg + consumed.weightKg, 2),
-                    "itemsRescued": stats.itemsRescued + 1,
-                }
-            )
-            return {"status": "consumed", "id": item_id}
+    db = get_db()
+    pantry_col = db["pantry_items"]
+    doc = await pantry_col.find_one_and_delete({"id": item_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Pantry item not found")
 
-    raise HTTPException(status_code=404, detail="Pantry item not found")
+    doc.pop("_id", None)
+    consumed = PantryItem(**doc)
+
+    # Atomically increment impactStats on user-1 in MongoDB
+    await db["profiles"].update_one(
+        {"id": "user-1"},
+        {
+            "$inc": {
+                "impactStats.savedInr": round(consumed.estimatedValueInr, 2),
+                "impactStats.savedKg": round(consumed.weightKg, 2),
+                "impactStats.itemsRescued": 1,
+            }
+        },
+    )
+    return {"status": "consumed", "id": item_id}
