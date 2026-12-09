@@ -6,7 +6,6 @@ import {
   matchIndianShelfLifeEntry,
 } from '../data/indianShelfLife'
 import {
-  INITIAL_COMMUNITY_POSTS,
   INITIAL_PANTRY_ITEMS,
   INITIAL_USER_PROFILE,
   MOCK_BARCODE_CATALOG,
@@ -19,10 +18,11 @@ import type {
   StorageType,
   UserProfile,
 } from '../types'
+import { getStoredUser } from './authService'
 import { apiRequest, USE_MOCK } from './client'
 
 let mockItems: PantryItem[] = INITIAL_PANTRY_ITEMS.map((item) => ({ ...item }))
-let mockPosts: CommunityPost[] = INITIAL_COMMUNITY_POSTS.map((post) => ({ ...post }))
+let mockPosts: CommunityPost[] = []
 let mockProfile: UserProfile = {
   ...INITIAL_USER_PROFILE,
   members: INITIAL_USER_PROFILE.members.map((m) => ({ ...m })),
@@ -39,6 +39,7 @@ export interface UpsertPantryInput {
   unit: string
   storage: PantryItem['storage']
   expiryDate: string
+  originalExpiryDate?: string
   expirySource: PantryItem['expirySource']
   isOpened?: boolean
   openedDate?: string
@@ -92,8 +93,6 @@ function computeShortenedOpenedExpiry(item: PantryItem): string {
   const dbEntry = matchIndianShelfLifeEntry(item.name)
   const dbOpenedCap = dbEntry ? dbEntry.openedCapDays[item.storage] : undefined
 
-  // Shorten remaining shelf life dynamically upon opening:
-  // Use DB cap when available, otherwise halve remaining shelf life (min 1 day, max 3 days for fridge/pantry).
   const fallbackCap =
     item.storage === 'freezer'
       ? Math.max(2, Math.floor(remainingDays * 0.6))
@@ -254,7 +253,6 @@ export async function lookupBarcode(
 
   const currentItems = USE_MOCK ? mockItems : await getItems()
 
-  // 1. Check existing pantry items first by barcode
   const existingByBarcode = findMatchingItem(currentItems, cleanCode)
   const localCacheMatch = MOCK_BARCODE_CATALOG.find(
     (entry) => entry.barcode === cleanCode,
@@ -286,7 +284,6 @@ export async function lookupBarcode(
     }
   }
 
-  // 2. Query Open Food Facts API (with fast fallback to local Indian barcode cache)
   const offProduct = await fetchOpenFoodFactsProduct(cleanCode)
   if (offProduct) {
     const rawName =
@@ -349,7 +346,6 @@ export async function lookupBarcode(
     }
   }
 
-  // 3. Fallback to local Indian barcode cache
   if (localCacheMatch) {
     const existingByName = findMatchingItem(
       currentItems,
@@ -431,6 +427,7 @@ export async function upsertItem(
     unit: input.unit,
     storage: input.storage,
     expiryDate: input.expiryDate,
+    originalExpiryDate: input.originalExpiryDate,
     expirySource: input.expirySource,
     isOpened: Boolean(input.isOpened),
     openedDate: input.isOpened
@@ -458,18 +455,26 @@ export async function toggleOpened(
   const target = mockItems.find((item) => item.id === itemId)
   if (!target) return undefined
 
-  const nextOpened = !target.isOpened
-  const updated: PantryItem = nextOpened
-    ? {
-        ...target,
-        isOpened: true,
-        openedDate: formatIsoDate(new Date()),
-        expiryDate: computeShortenedOpenedExpiry(target),
-      }
+  const updated: PantryItem = !target.isOpened
+    ? (() => {
+        const baseExpiry = target.originalExpiryDate ?? target.expiryDate
+        return {
+          ...target,
+          isOpened: true,
+          openedDate: formatIsoDate(new Date()),
+          originalExpiryDate: baseExpiry,
+          expiryDate: computeShortenedOpenedExpiry({
+            ...target,
+            expiryDate: baseExpiry,
+          }),
+        }
+      })()
     : {
         ...target,
         isOpened: false,
         openedDate: undefined,
+        expiryDate: target.originalExpiryDate ?? target.expiryDate,
+        originalExpiryDate: undefined,
       }
 
   mockItems = mockItems.map((item) => (item.id === itemId ? updated : item))
@@ -509,12 +514,13 @@ export async function getCommunityPosts(): Promise<CommunityPost[]> {
 
 export async function actOnCommunityPost(
   postId: string,
-  actorName: string,
+  actorName?: string,
 ): Promise<CommunityPost | undefined> {
+  const activeActor = actorName?.trim() || getStoredUser()?.name || 'Member'
   if (!USE_MOCK) {
     return apiRequest<CommunityPost>(`/community/posts/${postId}/action`, {
       method: 'POST',
-      body: JSON.stringify({ actorName }),
+      body: JSON.stringify({ actorName: activeActor }),
     })
   }
 
@@ -525,7 +531,7 @@ export async function actOnCommunityPost(
   const updated: CommunityPost = {
     ...target,
     status: nextStatus,
-    claimedBy: actorName,
+    claimedBy: activeActor,
   }
   mockPosts = mockPosts.map((p) => (p.id === postId ? updated : p))
   return { ...updated }
@@ -534,15 +540,28 @@ export async function actOnCommunityPost(
 export async function createCommunityPost(
   post: Omit<CommunityPost, 'id' | 'createdAt' | 'status'>,
 ): Promise<CommunityPost> {
+  const currentUser = getStoredUser()
+  const payload = {
+    ...post,
+    postedBy: currentUser?.name || post.postedBy,
+    contactNumber: currentUser?.phone || post.contactNumber || post.location,
+    location: currentUser?.phone || post.contactNumber || post.location,
+  }
+
   if (!USE_MOCK) {
-    return apiRequest<CommunityPost>('/community/posts', {
+    const created = await apiRequest<CommunityPost>('/community/posts', {
       method: 'POST',
-      body: JSON.stringify(post),
+      body: JSON.stringify(payload),
     })
+    return created
+  }
+
+  if (payload.sourceItemId) {
+    mockItems = mockItems.filter((item) => item.id !== payload.sourceItemId)
   }
 
   const created: CommunityPost = {
-    ...post,
+    ...payload,
     id: `post-${Date.now()}`,
     createdAt: 'Just now',
     status: 'open',

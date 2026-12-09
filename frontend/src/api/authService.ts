@@ -32,6 +32,7 @@ export async function signupUser(input: {
   name: string
   email: string
   password: string
+  phone: string
   mode: AccountMode
   householdName?: string
   location?: string

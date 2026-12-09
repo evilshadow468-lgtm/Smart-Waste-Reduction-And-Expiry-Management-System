@@ -24,6 +24,8 @@ export function AppShell() {
     await updateUserProfile({ language: lang })
   }
 
+  const subtitleText = t('app.subtitle').replace(/\s*[·•-]\s*SDG.*$/i, '')
+
   return (
     <div className="min-h-dvh bg-stone-100">
       <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-stone-50 shadow-sm">
@@ -39,7 +41,7 @@ export function AppShell() {
                   {t('app.name')}
                 </h1>
                 <p className="truncate text-[11px] font-medium text-stone-500">
-                  {t('app.subtitle')}
+                  {subtitleText}
                 </p>
               </div>
             </div>

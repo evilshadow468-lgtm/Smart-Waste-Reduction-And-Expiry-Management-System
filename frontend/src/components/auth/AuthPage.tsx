@@ -10,6 +10,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [modeTab, setModeTab] = useState<'login' | 'signup'>('login')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [accountType, setAccountType] = useState<AccountMode>('household')
   const [error, setError] = useState<string | null>(null)
@@ -27,6 +28,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
               name,
               email,
               password,
+              phone,
               mode: accountType,
             })
       onAuthenticated(user)
@@ -43,7 +45,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
         <div className="mb-5">
           <h1 className="text-xl font-bold text-stone-900">AnnapurnaShelf</h1>
           <p className="mt-1 text-xs text-stone-500">
-            Sign in or create an account to manage your own pantry items and shared members.
+            Sign in or create an account to manage your pantry items and share surplus food.
           </p>
         </div>
 
@@ -91,6 +93,20 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Your name"
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Contact Number *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="e.g., 9876543210"
                   className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
                 />
               </div>

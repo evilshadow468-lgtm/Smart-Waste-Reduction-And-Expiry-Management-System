@@ -16,6 +16,7 @@ export interface PantryItem {
   unit: string
   storage: StorageType
   expiryDate: string
+  originalExpiryDate?: string
   expirySource: ExpirySource
   isOpened: boolean
   openedDate?: string
@@ -27,11 +28,14 @@ export interface PantryItem {
 
 export interface CommunityPost {
   id: string
+  userId?: string
+  sourceItemId?: string
   type: 'giveaway' | 'request'
   title: string
   description: string
   quantityLabel: string
   postedBy: string
+  contactNumber?: string
   location: string
   expiresInLabel?: string
   createdAt: string
@@ -83,6 +87,7 @@ export interface AuthUser {
   id: string
   name: string
   email: string
+  phone?: string
   mode: AccountMode
   householdName: string
   location: string

@@ -15,7 +15,13 @@ def _resolve_user_id(x_user_id: str | None) -> str:
 
 def _user_filter(user_id: str) -> dict:
     if user_id == "user-1":
-        return {"$or": [{"userId": "user-1"}, {"userId": None}, {"userId": {"$exists": False}}]}
+        return {
+            "$or": [
+                {"userId": "user-1"},
+                {"userId": None},
+                {"userId": {"$exists": False}},
+            ]
+        }
     return {"userId": user_id}
 
 
@@ -130,6 +136,7 @@ async def upsert_pantry_item(
         "unit": payload.unit,
         "storage": payload.storage,
         "expiryDate": payload.expiryDate,
+        "originalExpiryDate": payload.originalExpiryDate,
         "expirySource": payload.expirySource,
         "isOpened": bool(payload.isOpened),
         "openedDate": (
@@ -159,12 +166,19 @@ async def toggle_item_opened(
     if not doc:
         raise HTTPException(status_code=404, detail="Pantry item not found")
 
-    next_opened = not bool(doc.get("isOpened", False))
-    if next_opened:
+    currently_opened = bool(doc.get("isOpened", False))
+    if not currently_opened:
+        saved_original = doc.get("originalExpiryDate") or doc["expiryDate"]
+        doc["originalExpiryDate"] = saved_original
         doc["isOpened"] = True
         doc["openedDate"] = date.today().isoformat()
-        doc["expiryDate"] = _compute_shortened_opened_expiry(doc)
+        doc["expiryDate"] = _compute_shortened_opened_expiry(
+            {**doc, "expiryDate": saved_original}
+        )
     else:
+        restored_expiry = doc.get("originalExpiryDate") or doc["expiryDate"]
+        doc["expiryDate"] = restored_expiry
+        doc["originalExpiryDate"] = None
         doc["isOpened"] = False
         doc["openedDate"] = None
 

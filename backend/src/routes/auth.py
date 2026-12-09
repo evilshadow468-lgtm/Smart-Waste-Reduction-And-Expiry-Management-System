@@ -26,10 +26,11 @@ async def signup(payload: SignupInput):
 
     clean_email = payload.email.strip().lower()
     clean_name = payload.name.strip()
-    if not clean_name or not clean_email or len(payload.password) < 4:
+    clean_phone = payload.phone.strip()
+    if not clean_name or not clean_email or len(payload.password) < 4 or not clean_phone:
         raise HTTPException(
             status_code=400,
-            detail="Name, valid email, and password (min 4 characters) are required.",
+            detail="Name, email, contact number, and password (min 4 characters) are required.",
         )
 
     existing = await users_col.find_one({"email": clean_email})
@@ -43,6 +44,7 @@ async def signup(payload: SignupInput):
         "id": user_id,
         "name": clean_name,
         "email": clean_email,
+        "phone": clean_phone,
         "passwordHash": _hash_password(payload.password),
         "mode": payload.mode,
         "householdName": household_label,
@@ -82,6 +84,7 @@ async def signup(payload: SignupInput):
         id=user_id,
         name=clean_name,
         email=clean_email,
+        phone=clean_phone,
         mode=payload.mode,
         householdName=household_label,
         location=user_doc["location"],
@@ -103,6 +106,7 @@ async def login(payload: LoginInput):
 
     user_id = user["id"]
     clean_name = user["name"]
+    clean_phone = user.get("phone") or ""
     mode = user.get("mode", "household")
     household_label = user.get("householdName") or f"{clean_name}'s Space"
     location = user.get("location") or "Bengaluru"
@@ -144,6 +148,7 @@ async def login(payload: LoginInput):
         id=user_id,
         name=clean_name,
         email=clean_email,
+        phone=clean_phone,
         mode=mode,
         householdName=household_label,
         location=location,

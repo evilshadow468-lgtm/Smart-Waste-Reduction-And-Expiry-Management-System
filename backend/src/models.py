@@ -19,6 +19,7 @@ class PantryItem(BaseModel):
     unit: str
     storage: StorageType
     expiryDate: str
+    originalExpiryDate: str | None = None
     expirySource: ExpirySource
     isOpened: bool = False
     openedDate: str | None = None
@@ -38,6 +39,7 @@ class UpsertPantryInput(BaseModel):
     unit: str
     storage: StorageType
     expiryDate: str
+    originalExpiryDate: str | None = None
     expirySource: ExpirySource
     isOpened: bool | None = False
     openedDate: str | None = None
@@ -70,12 +72,15 @@ class UpsertResult(BaseModel):
 
 class CommunityPost(BaseModel):
     id: str
+    userId: str | None = None
+    sourceItemId: str | None = None
     type: PostType
     title: str
     description: str
     quantityLabel: str
     postedBy: str
-    location: str
+    contactNumber: str = ""
+    location: str = ""
     expiresInLabel: str | None = None
     createdAt: str
     status: PostStatus = "open"
@@ -83,12 +88,14 @@ class CommunityPost(BaseModel):
 
 
 class CreateCommunityPostInput(BaseModel):
+    sourceItemId: str | None = None
     type: PostType
     title: str
     description: str
     quantityLabel: str
     postedBy: str
-    location: str
+    contactNumber: str = ""
+    location: str = ""
     expiresInLabel: str | None = None
 
 
@@ -142,6 +149,7 @@ class SignupInput(BaseModel):
     name: str
     email: str
     password: str
+    phone: str
     mode: AccountMode = "household"
     householdName: str | None = None
     location: str = "Bengaluru"
@@ -156,6 +164,7 @@ class AuthUserResponse(BaseModel):
     id: str
     name: str
     email: str
+    phone: str = ""
     mode: AccountMode = "household"
     householdName: str
     location: str
