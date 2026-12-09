@@ -11,6 +11,7 @@ PostStatus = Literal["open", "claimed", "fulfilled"]
 
 class PantryItem(BaseModel):
     id: str
+    userId: str | None = None
     barcode: str | None = None
     name: str
     category: str
@@ -29,6 +30,7 @@ class PantryItem(BaseModel):
 
 class UpsertPantryInput(BaseModel):
     id: str | None = None
+    userId: str | None = None
     barcode: str | None = None
     name: str
     category: str
@@ -134,3 +136,26 @@ class UserProfilePatch(BaseModel):
     members: list[SharedMember] | None = None
     alerts: AlertPreferences | None = None
     impactStats: ImpactStats | None = None
+
+
+class SignupInput(BaseModel):
+    name: str
+    email: str
+    password: str
+    mode: AccountMode = "household"
+    householdName: str | None = None
+    location: str = "Bengaluru"
+
+
+class LoginInput(BaseModel):
+    email: str
+    password: str
+
+
+class AuthUserResponse(BaseModel):
+    id: str
+    name: str
+    email: str
+    mode: AccountMode = "household"
+    householdName: str
+    location: str

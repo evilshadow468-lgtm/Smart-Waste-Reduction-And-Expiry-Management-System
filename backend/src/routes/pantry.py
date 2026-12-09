@@ -1,128 +1,205 @@
-from datetime import date
-from uuid import uuid4
-from fastapi import APIRouter, HTTPException, Query
+from datetime import date, datetime, timedelta
+import uuid
+from fastapi import APIRouter, Header, HTTPException, Query
 from db import get_db
-from models import (
-    BarcodeLookupResult,
-    PantryItem,
-    UpsertPantryInput,
-    UpsertResult,
-)
-from services.barcode_service import find_existing_pantry_item, lookup_barcode_details
-from services.expiry_service import compute_shortened_opened_expiry
+from models import BarcodeLookupResult, PantryItem, UpsertPantryInput, UpsertResult
+from services.barcode_service import lookup_barcode_details
 
 router = APIRouter(prefix="/pantry", tags=["pantry"])
 
 
+def _resolve_user_id(x_user_id: str | None) -> str:
+    clean = (x_user_id or "").strip()
+    return clean if clean else "user-1"
+
+
+def _user_filter(user_id: str) -> dict:
+    if user_id == "user-1":
+        return {"$or": [{"userId": "user-1"}, {"userId": None}, {"userId": {"$exists": False}}]}
+    return {"userId": user_id}
+
+
+def _compute_shortened_opened_expiry(item: dict) -> str:
+    try:
+        exp = date.fromisoformat(item["expiryDate"])
+        remaining_days = (exp - date.today()).days
+    except Exception:
+        return item["expiryDate"]
+
+    if remaining_days <= 1:
+        return item["expiryDate"]
+
+    storage = item.get("storage", "pantry")
+    fallback_cap = (
+        max(2, int(remaining_days * 0.6))
+        if storage == "freezer"
+        else max(1, min(3, (remaining_days + 1) // 2))
+    )
+    target_days = min(remaining_days, fallback_cap)
+    return (date.today() + timedelta(days=target_days)).isoformat()
+
+
 @router.get("/items", response_model=list[PantryItem])
-async def get_items() -> list[PantryItem]:
+async def list_pantry_items(
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+):
     db = get_db()
-    docs = await db["pantry_items"].find({}).to_list(length=None)
+    user_id = _resolve_user_id(x_user_id)
+    cursor = db["pantry_items"].find(_user_filter(user_id)).sort("expiryDate", 1)
     items: list[PantryItem] = []
-    for doc in docs:
+    async for doc in cursor:
         doc.pop("_id", None)
         items.append(PantryItem(**doc))
     return items
 
 
 @router.get("/barcode-lookup", response_model=BarcodeLookupResult)
-async def barcode_lookup(barcode: str = Query(..., min_length=1)) -> BarcodeLookupResult:
+async def barcode_lookup(barcode: str = Query(..., min_length=1)):
     return await lookup_barcode_details(barcode)
 
 
 @router.post("/items", response_model=UpsertResult)
-async def upsert_item(payload: UpsertPantryInput) -> UpsertResult:
+async def upsert_pantry_item(
+    payload: UpsertPantryInput,
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+):
     db = get_db()
     col = db["pantry_items"]
-    existing = await find_existing_pantry_item(payload.barcode, payload.name)
+    user_id = _resolve_user_id(x_user_id)
+    base_filter = _user_filter(user_id)
 
-    if existing:
-        earliest_expiry = min(payload.expiryDate, existing.expiryDate)
-        updated = existing.model_copy(
-            update={
-                "quantity": round(existing.quantity + payload.quantity, 2),
-                "estimatedValueInr": round(
-                    existing.estimatedValueInr + payload.estimatedValueInr
-                ),
-                "weightKg": round(existing.weightKg + payload.weightKg, 2),
-                "expiryDate": earliest_expiry,
-                "expirySource": payload.expirySource,
-                "storage": payload.storage,
-                "batchCode": payload.batchCode or existing.batchCode,
-                "addedBy": payload.addedBy or existing.addedBy,
+    # Direct edit by explicit id
+    if payload.id:
+        existing_by_id = await col.find_one({"id": payload.id, **base_filter})
+        if existing_by_id:
+            updated_doc = {
+                **existing_by_id,
+                **payload.model_dump(exclude_none=True),
+                "id": payload.id,
+                "userId": user_id,
+            }
+            updated_doc.pop("_id", None)
+            await col.replace_one({"id": payload.id}, updated_doc)
+            return UpsertResult(item=PantryItem(**updated_doc), merged=False)
+
+    # Merge check by barcode or exact case-insensitive name within user's pantry
+    existing = None
+    clean_barcode = (payload.barcode or "").strip()
+    if clean_barcode:
+        existing = await col.find_one({"barcode": clean_barcode, **base_filter})
+
+    if not existing and payload.name.strip():
+        existing = await col.find_one(
+            {
+                "name": {"$regex": f"^{payload.name.strip()}$", "$options": "i"},
+                **base_filter,
             }
         )
-        await col.replace_one({"id": existing.id}, updated.model_dump())
-        return UpsertResult(item=updated, merged=True)
 
-    is_opened = bool(payload.isOpened)
-    created = PantryItem(
-        id=payload.id or f"item-{uuid4().hex[:8]}",
-        barcode=payload.barcode.strip() if payload.barcode and payload.barcode.strip() else None,
-        name=payload.name.strip(),
-        category=payload.category,
-        quantity=payload.quantity,
-        unit=payload.unit,
-        storage=payload.storage,
-        expiryDate=payload.expiryDate,
-        expirySource=payload.expirySource,
-        isOpened=is_opened,
-        openedDate=payload.openedDate or (date.today().isoformat() if is_opened else None),
-        estimatedValueInr=payload.estimatedValueInr,
-        weightKg=payload.weightKg,
-        batchCode=payload.batchCode.strip() if payload.batchCode and payload.batchCode.strip() else None,
-        addedBy=payload.addedBy,
-    )
-    await col.insert_one(created.model_dump())
-    return UpsertResult(item=created, merged=False)
+    if existing:
+        earliest_expiry = (
+            payload.expiryDate
+            if payload.expiryDate < existing["expiryDate"]
+            else existing["expiryDate"]
+        )
+        updated_doc = {
+            **existing,
+            "userId": user_id,
+            "quantity": round(float(existing["quantity"]) + float(payload.quantity), 2),
+            "estimatedValueInr": round(
+                float(existing["estimatedValueInr"]) + float(payload.estimatedValueInr)
+            ),
+            "weightKg": round(float(existing["weightKg"]) + float(payload.weightKg), 2),
+            "expiryDate": earliest_expiry,
+            "expirySource": payload.expirySource,
+            "storage": payload.storage,
+            "batchCode": payload.batchCode or existing.get("batchCode"),
+            "addedBy": payload.addedBy or existing.get("addedBy", "User"),
+        }
+        updated_doc.pop("_id", None)
+        await col.replace_one({"id": existing["id"]}, updated_doc)
+        return UpsertResult(item=PantryItem(**updated_doc), merged=True)
+
+    new_doc = {
+        "id": f"item-{uuid.uuid4().hex[:8]}",
+        "userId": user_id,
+        "barcode": clean_barcode or None,
+        "name": payload.name.strip(),
+        "category": payload.category,
+        "quantity": payload.quantity,
+        "unit": payload.unit,
+        "storage": payload.storage,
+        "expiryDate": payload.expiryDate,
+        "expirySource": payload.expirySource,
+        "isOpened": bool(payload.isOpened),
+        "openedDate": (
+            payload.openedDate or datetime.utcnow().date().isoformat()
+            if payload.isOpened
+            else None
+        ),
+        "estimatedValueInr": payload.estimatedValueInr,
+        "weightKg": payload.weightKg,
+        "batchCode": (payload.batchCode or "").strip() or None,
+        "addedBy": payload.addedBy,
+    }
+    await col.insert_one(dict(new_doc))
+    return UpsertResult(item=PantryItem(**new_doc), merged=False)
 
 
 @router.patch("/items/{item_id}/toggle-opened", response_model=PantryItem)
-async def toggle_opened(item_id: str) -> PantryItem:
+async def toggle_item_opened(
+    item_id: str,
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+):
     db = get_db()
     col = db["pantry_items"]
-    doc = await col.find_one({"id": item_id})
+    user_id = _resolve_user_id(x_user_id)
+
+    doc = await col.find_one({"id": item_id, **_user_filter(user_id)})
     if not doc:
         raise HTTPException(status_code=404, detail="Pantry item not found")
 
+    next_opened = not bool(doc.get("isOpened", False))
+    if next_opened:
+        doc["isOpened"] = True
+        doc["openedDate"] = date.today().isoformat()
+        doc["expiryDate"] = _compute_shortened_opened_expiry(doc)
+    else:
+        doc["isOpened"] = False
+        doc["openedDate"] = None
+
     doc.pop("_id", None)
-    item = PantryItem(**doc)
-    next_opened = not item.isOpened
-    updated = item.model_copy(
-        update={
-            "isOpened": next_opened,
-            "openedDate": date.today().isoformat() if next_opened else None,
-            "expiryDate": (
-                compute_shortened_opened_expiry(item)
-                if next_opened
-                else item.expiryDate
-            ),
-        }
-    )
-    await col.replace_one({"id": item_id}, updated.model_dump())
-    return updated
+    await col.replace_one({"id": item_id}, doc)
+    return PantryItem(**doc)
 
 
 @router.post("/items/{item_id}/consume")
-async def mark_item_used(item_id: str) -> dict[str, str]:
+async def consume_item(
+    item_id: str,
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+):
     db = get_db()
     pantry_col = db["pantry_items"]
-    doc = await pantry_col.find_one_and_delete({"id": item_id})
+    profiles_col = db["profiles"]
+    user_id = _resolve_user_id(x_user_id)
+
+    doc = await pantry_col.find_one({"id": item_id, **_user_filter(user_id)})
     if not doc:
         raise HTTPException(status_code=404, detail="Pantry item not found")
 
-    doc.pop("_id", None)
-    consumed = PantryItem(**doc)
+    await pantry_col.delete_one({"id": item_id})
 
-    # Atomically increment impactStats on user-1 in MongoDB
-    await db["profiles"].update_one(
-        {"id": "user-1"},
+    saved_inr = float(doc.get("estimatedValueInr", 0))
+    saved_kg = float(doc.get("weightKg", 0))
+    await profiles_col.update_one(
+        {"id": user_id},
         {
             "$inc": {
-                "impactStats.savedInr": round(consumed.estimatedValueInr, 2),
-                "impactStats.savedKg": round(consumed.weightKg, 2),
+                "impactStats.savedInr": saved_inr,
+                "impactStats.savedKg": saved_kg,
                 "impactStats.itemsRescued": 1,
             }
         },
+        upsert=True,
     )
-    return {"status": "consumed", "id": item_id}
+    return {"status": "ok"}

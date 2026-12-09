@@ -8,6 +8,7 @@ export type SupportedLanguage = 'en' | 'kn' | 'hi'
 
 export interface PantryItem {
   id: string
+  userId?: string
   barcode?: string
   name: string
   category: string
@@ -76,4 +77,13 @@ export interface BarcodeCatalogMatch {
   estimatedValueInr: number
   weightKg: number
   defaultShelfLifeDays: number
+}
+
+export interface AuthUser {
+  id: string
+  name: string
+  email: string
+  mode: AccountMode
+  householdName: string
+  location: string
 }
