@@ -6,28 +6,45 @@ import {
   Lock,
   LockOpen,
   Package,
+  Pencil,
   Scale,
+  Share2,
   Sparkles,
+  X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import {
   getItems,
   getUserProfile,
   markItemUsed,
   toggleOpened,
+  upsertItem,
 } from '../api/pantryService'
 import { getDaysUntilExpiry } from '../data/indianShelfLife'
-import type { PantryItem, UserProfile } from '../types'
+import type { PantryItem, StorageType, UserProfile } from '../types'
 
-type FilterChip = 'all' | 'expiring_soon' | 'fridge'
+type FilterChip = 'all' | 'expiring_soon' | 'expired' | 'fridge'
 
 export function DashboardPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const [items, setItems] = useState<PantryItem[]>([])
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [activeFilter, setActiveFilter] = useState<FilterChip>('all')
   const [busyId, setBusyId] = useState<string | null>(null)
+
+  const [editingItem, setEditingItem] = useState<PantryItem | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editCategory, setEditCategory] = useState('')
+  const [editQuantity, setEditQuantity] = useState('1')
+  const [editUnit, setEditUnit] = useState('pack')
+  const [editStorage, setEditStorage] = useState<StorageType>('pantry')
+  const [editExpiryDate, setEditExpiryDate] = useState('')
+  const [editValueInr, setEditValueInr] = useState('0')
+  const [editWeightKg, setEditWeightKg] = useState('0')
+  const [savingEdit, setSavingEdit] = useState(false)
 
   const refreshData = async () => {
     const [loadedItems, loadedProfile] = await Promise.all([
@@ -52,14 +69,20 @@ export function DashboardPage() {
     }
   }, [])
 
-  // FEFO sorting: earliest expiryDate first
   const fefoSortedItems = useMemo(() => {
     return [...items].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))
   }, [items])
 
   const expiringSoonItems = useMemo(() => {
+    return fefoSortedItems.filter((item) => {
+      const days = getDaysUntilExpiry(item.expiryDate)
+      return days >= 0 && days <= 2
+    })
+  }, [fefoSortedItems])
+
+  const expiredItems = useMemo(() => {
     return fefoSortedItems.filter(
-      (item) => getDaysUntilExpiry(item.expiryDate) <= 2,
+      (item) => getDaysUntilExpiry(item.expiryDate) < 0,
     )
   }, [fefoSortedItems])
 
@@ -71,11 +94,14 @@ export function DashboardPage() {
     if (activeFilter === 'expiring_soon') {
       return expiringSoonItems
     }
+    if (activeFilter === 'expired') {
+      return expiredItems
+    }
     if (activeFilter === 'fridge') {
       return fefoSortedItems.filter((item) => item.storage === 'fridge')
     }
     return fefoSortedItems
-  }, [activeFilter, expiringSoonItems, fefoSortedItems])
+  }, [activeFilter, expiringSoonItems, expiredItems, fefoSortedItems])
 
   const handleToggleOpened = async (itemId: string) => {
     setBusyId(itemId)
@@ -99,6 +125,60 @@ export function DashboardPage() {
     } finally {
       setBusyId(null)
     }
+  }
+
+  const openEditModal = (item: PantryItem) => {
+    setEditingItem(item)
+    setEditName(item.name)
+    setEditCategory(item.category)
+    setEditQuantity(String(item.quantity))
+    setEditUnit(item.unit)
+    setEditStorage(item.storage)
+    setEditExpiryDate(item.expiryDate)
+    setEditValueInr(String(item.estimatedValueInr))
+    setEditWeightKg(String(item.weightKg))
+  }
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!editingItem || !editName.trim()) return
+
+    setSavingEdit(true)
+    try {
+      await upsertItem({
+        id: editingItem.id,
+        barcode: editingItem.barcode,
+        name: editName.trim(),
+        category: editCategory.trim() || editingItem.category,
+        quantity: Number(editQuantity) || 1,
+        unit: editUnit.trim() || 'pack',
+        storage: editStorage,
+        expiryDate: editExpiryDate || editingItem.expiryDate,
+        originalExpiryDate: editingItem.originalExpiryDate,
+        expirySource: editingItem.expirySource,
+        isOpened: editingItem.isOpened,
+        openedDate: editingItem.openedDate,
+        estimatedValueInr: Number(editValueInr) || 0,
+        weightKg: Number(editWeightKg) || 0,
+        batchCode: editingItem.batchCode,
+        addedBy: editingItem.addedBy,
+      })
+      setEditingItem(null)
+      await refreshData()
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const handleShareItem = (item: PantryItem) => {
+    navigate('/community', {
+      state: {
+        sourceItemId: item.id,
+        prefillTitle: item.name,
+        prefillQuantity: `${item.quantity} ${item.unit}`,
+        prefillDescription: `${item.quantity} ${item.unit} of ${item.name} (${item.storage}, exp ${item.expiryDate}).`,
+      },
+    })
   }
 
   const formatExpiryBadge = (expiryDate: string) => {
@@ -129,7 +209,6 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-4">
-      {/* Impact Stats */}
       <section className="grid grid-cols-2 gap-3">
         <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-600 to-teal-700 p-3.5 text-white shadow-xs">
           <div className="flex items-center justify-between text-emerald-100">
@@ -158,7 +237,6 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* "Use First" Recipe Banner for items expiring <= 2 days */}
       {expiringSoonItems.length > 0 && (
         <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5 shadow-xs">
           <div className="flex items-start gap-2.5">
@@ -193,7 +271,6 @@ export function DashboardPage() {
         </section>
       )}
 
-      {/* Filter Chips & FEFO label */}
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-stone-900">
@@ -232,6 +309,18 @@ export function DashboardPage() {
 
           <button
             type="button"
+            onClick={() => setActiveFilter('expired')}
+            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeFilter === 'expired'
+                ? 'bg-rose-600 text-white'
+                : 'border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+            }`}
+          >
+            Expired ({expiredItems.length})
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveFilter('fridge')}
             className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               activeFilter === 'fridge'
@@ -244,7 +333,6 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* Pantry Items List */}
       <section className="space-y-2.5">
         {filteredItems.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
@@ -256,6 +344,7 @@ export function DashboardPage() {
         ) : (
           filteredItems.map((item) => {
             const badge = formatExpiryBadge(item.expiryDate)
+            const isExpired = getDaysUntilExpiry(item.expiryDate) < 0
             const isBusy = busyId === item.id
 
             return (
@@ -269,16 +358,27 @@ export function DashboardPage() {
                       {item.name}
                     </h3>
                     <p className="mt-0.5 text-xs text-stone-500">
-                      {item.quantity} {item.unit} · {item.category} ·{' '}
+                      {item.quantity} {item.unit} ·{' '}
+                      {isExpired ? 'Expired' : item.category} ·{' '}
                       {t(`dashboard.storage.${item.storage}`)}
                     </p>
                   </div>
 
-                  <span
-                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.classes}`}
-                  >
-                    {badge.label}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(item)}
+                      className="rounded-lg border border-stone-200 bg-stone-50 p-1.5 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                      aria-label={`Edit ${item.name}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.classes}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500">
@@ -296,7 +396,6 @@ export function DashboardPage() {
                   </span>
                 </div>
 
-                {/* Actions: Opened/Sealed toggle & Mark Used */}
                 <div className="mt-3 flex items-center gap-2 border-t border-stone-100 pt-2.5">
                   <button
                     type="button"
@@ -324,6 +423,16 @@ export function DashboardPage() {
                   <button
                     type="button"
                     disabled={isBusy}
+                    onClick={() => handleShareItem(item)}
+                    className="flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Share</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
                     onClick={() => void handleMarkUsed(item.id)}
                     className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
                   >
@@ -336,6 +445,155 @@ export function DashboardPage() {
           })
         )}
       </section>
+
+      {editingItem && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4">
+          <form
+            onSubmit={(e) => void handleSaveEdit(e)}
+            className="w-full max-w-md space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-lg"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-stone-900">Edit Item</h3>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="rounded-lg p-1 text-stone-500 hover:bg-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-700">
+                Item Name
+              </label>
+              <input
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Quantity
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  required
+                  value={editQuantity}
+                  onChange={(e) => setEditQuantity(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Unit
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editUnit}
+                  onChange={(e) => setEditUnit(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Storage
+                </label>
+                <select
+                  value={editStorage}
+                  onChange={(e) => setEditStorage(e.target.value as StorageType)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                >
+                  <option value="fridge">Fridge</option>
+                  <option value="pantry">Pantry</option>
+                  <option value="freezer">Freezer</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Category
+                </label>
+                <input
+                  type="text"
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Expiry Date
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editExpiryDate}
+                  onChange={(e) => setEditExpiryDate(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Value (₹)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={editValueInr}
+                  onChange={(e) => setEditValueInr(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-stone-700">
+                  Weight (kg)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={editWeightKg}
+                  onChange={(e) => setEditWeightKg(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="rounded-xl border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

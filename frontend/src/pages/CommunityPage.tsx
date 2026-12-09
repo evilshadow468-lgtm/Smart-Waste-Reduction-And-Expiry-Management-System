@@ -2,12 +2,14 @@ import {
   CheckCircle2,
   Gift,
   HandHeart,
-  MapPin,
+  Phone,
   Plus,
   User,
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router-dom'
+import { getStoredUser } from '../api/authService'
 import {
   actOnCommunityPost,
   createCommunityPost,
@@ -15,10 +17,20 @@ import {
 } from '../api/pantryService'
 import type { CommunityPost } from '../types'
 
+interface SharePrefillState {
+  sourceItemId?: string
+  prefillTitle?: string
+  prefillQuantity?: string
+  prefillDescription?: string
+}
+
 export function CommunityPage() {
   const { t } = useTranslation()
+  const location = useLocation()
+  const currentUser = getStoredUser()
   const [posts, setPosts] = useState<CommunityPost[]>([])
   const [showComposer, setShowComposer] = useState(false)
+  const [sourceItemId, setSourceItemId] = useState<string | undefined>(undefined)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [quantityLabel, setQuantityLabel] = useState('500g')
@@ -28,8 +40,25 @@ export function CommunityPage() {
     void getCommunityPosts().then(setPosts)
   }, [])
 
+  useEffect(() => {
+    const state = location.state as SharePrefillState | null
+    if (state?.prefillTitle) {
+      setShowComposer(true)
+      setPostType('giveaway')
+      setSourceItemId(state.sourceItemId)
+      setTitle(state.prefillTitle)
+      if (state.prefillQuantity) {
+        setQuantityLabel(state.prefillQuantity)
+      }
+      if (state.prefillDescription) {
+        setDescription(state.prefillDescription)
+      }
+    }
+  }, [location.state])
+
   const handleAction = async (postId: string) => {
-    const updated = await actOnCommunityPost(postId, 'Ullas P')
+    const actor = currentUser?.name || 'Member'
+    const updated = await actOnCommunityPost(postId, actor)
     if (updated) {
       setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)))
     }
@@ -39,17 +68,23 @@ export function CommunityPage() {
     e.preventDefault()
     if (!title.trim()) return
 
+    const posterName = currentUser?.name || 'Member'
+    const contact = currentUser?.phone || 'No contact provided'
+
     const created = await createCommunityPost({
+      sourceItemId,
       type: postType,
       title: title.trim(),
-      description: description.trim() || 'Available for quick hostel/campus pickup.',
+      description: description.trim() || 'Available for quick pickup.',
       quantityLabel: quantityLabel.trim() || '1 portion',
-      postedBy: 'Ullas P',
-      location: 'VTU Hostel Block B',
+      postedBy: posterName,
+      contactNumber: contact,
+      location: contact,
       expiresInLabel: postType === 'giveaway' ? 'Best within 24h' : undefined,
     })
 
     setPosts((prev) => [created, ...prev])
+    setSourceItemId(undefined)
     setTitle('')
     setDescription('')
     setShowComposer(false)
@@ -68,7 +103,10 @@ export function CommunityPage() {
         </div>
         <button
           type="button"
-          onClick={() => setShowComposer((prev) => !prev)}
+          onClick={() => {
+            setSourceItemId(undefined)
+            setShowComposer((prev) => !prev)
+          }}
           className="flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -150,6 +188,7 @@ export function CommunityPage() {
         {posts.map((post) => {
           const isGiveaway = post.type === 'giveaway'
           const isDone = post.status !== 'open'
+          const contactDisplay = post.contactNumber || post.location
 
           return (
             <article
@@ -190,8 +229,8 @@ export function CommunityPage() {
                   {post.postedBy}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-0.5 font-medium text-stone-700">
-                  <MapPin className="h-3 w-3" />
-                  {post.location}
+                  <Phone className="h-3 w-3" />
+                  {contactDisplay}
                 </span>
                 <span className="rounded-md bg-stone-100 px-2 py-0.5 font-semibold text-stone-700">
                   {post.quantityLabel}

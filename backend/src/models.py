@@ -11,6 +11,7 @@ PostStatus = Literal["open", "claimed", "fulfilled"]
 
 class PantryItem(BaseModel):
     id: str
+    userId: str | None = None
     barcode: str | None = None
     name: str
     category: str
@@ -18,6 +19,7 @@ class PantryItem(BaseModel):
     unit: str
     storage: StorageType
     expiryDate: str
+    originalExpiryDate: str | None = None
     expirySource: ExpirySource
     isOpened: bool = False
     openedDate: str | None = None
@@ -29,6 +31,7 @@ class PantryItem(BaseModel):
 
 class UpsertPantryInput(BaseModel):
     id: str | None = None
+    userId: str | None = None
     barcode: str | None = None
     name: str
     category: str
@@ -36,6 +39,7 @@ class UpsertPantryInput(BaseModel):
     unit: str
     storage: StorageType
     expiryDate: str
+    originalExpiryDate: str | None = None
     expirySource: ExpirySource
     isOpened: bool | None = False
     openedDate: str | None = None
@@ -68,12 +72,15 @@ class UpsertResult(BaseModel):
 
 class CommunityPost(BaseModel):
     id: str
+    userId: str | None = None
+    sourceItemId: str | None = None
     type: PostType
     title: str
     description: str
     quantityLabel: str
     postedBy: str
-    location: str
+    contactNumber: str = ""
+    location: str = ""
     expiresInLabel: str | None = None
     createdAt: str
     status: PostStatus = "open"
@@ -81,12 +88,14 @@ class CommunityPost(BaseModel):
 
 
 class CreateCommunityPostInput(BaseModel):
+    sourceItemId: str | None = None
     type: PostType
     title: str
     description: str
     quantityLabel: str
     postedBy: str
-    location: str
+    contactNumber: str = ""
+    location: str = ""
     expiresInLabel: str | None = None
 
 
@@ -134,3 +143,28 @@ class UserProfilePatch(BaseModel):
     members: list[SharedMember] | None = None
     alerts: AlertPreferences | None = None
     impactStats: ImpactStats | None = None
+
+
+class SignupInput(BaseModel):
+    name: str
+    email: str
+    password: str
+    phone: str
+    mode: AccountMode = "household"
+    householdName: str | None = None
+    location: str = "Bengaluru"
+
+
+class LoginInput(BaseModel):
+    email: str
+    password: str
+
+
+class AuthUserResponse(BaseModel):
+    id: str
+    name: str
+    email: str
+    phone: str = ""
+    mode: AccountMode = "household"
+    householdName: str
+    location: str

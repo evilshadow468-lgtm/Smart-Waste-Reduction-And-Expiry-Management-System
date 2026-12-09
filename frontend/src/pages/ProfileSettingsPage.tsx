@@ -1,39 +1,48 @@
 import {
   Bell,
   Building2,
-  Globe,
   Home,
+  LogOut,
+  Plus,
+  Trash2,
+  User,
   Users,
   UtensilsCrossed,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { logoutUser } from '../api/authService'
 import { getUserProfile, updateUserProfile } from '../api/pantryService'
 import type {
   AccountMode,
   AlertPreferences,
-  SupportedLanguage,
+  SharedMember,
   UserProfile,
 } from '../types'
 
 const MODE_OPTIONS: {
   value: AccountMode
+  label: string
   icon: typeof Home
 }[] = [
-  { value: 'household', icon: Home },
-  { value: 'hostel', icon: Building2 },
-  { value: 'bulk_canteen', icon: UtensilsCrossed },
+  { value: 'household', label: 'House', icon: Home },
+  { value: 'hostel', label: 'Hostel', icon: Building2 },
+  { value: 'bulk_canteen', label: 'Bulk Canteen', icon: UtensilsCrossed },
 ]
 
-const LANGUAGE_OPTIONS: { code: SupportedLanguage; label: string }[] = [
-  { code: 'en', label: 'English (EN)' },
-  { code: 'kn', label: 'ಕನ್ನಡ (KN)' },
-  { code: 'hi', label: 'हिंदी (HI)' },
-]
+function makeInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (!parts.length) return 'M'
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('')
+}
 
 export function ProfileSettingsPage() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [newMemberName, setNewMemberName] = useState('')
 
   useEffect(() => {
     void getUserProfile().then(setProfile)
@@ -44,9 +53,31 @@ export function ProfileSettingsPage() {
     setProfile(updated)
   }
 
-  const handleLanguageChange = async (language: SupportedLanguage) => {
-    await i18n.changeLanguage(language)
-    const updated = await updateUserProfile({ language })
+  const handleAddMember = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!profile) return
+    const trimmed = newMemberName.trim()
+    if (!trimmed) return
+
+    const nextMember: SharedMember = {
+      id: `member-${Date.now()}`,
+      name: trimmed,
+      role: 'Member',
+      initials: makeInitials(trimmed),
+    }
+
+    const updated = await updateUserProfile({
+      members: [...profile.members, nextMember],
+    })
+    setProfile(updated)
+    setNewMemberName('')
+  }
+
+  const handleRemoveMember = async (memberId: string) => {
+    if (!profile) return
+    const updated = await updateUserProfile({
+      members: profile.members.filter((m) => m.id !== memberId),
+    })
     setProfile(updated)
   }
 
@@ -60,30 +91,56 @@ export function ProfileSettingsPage() {
     setProfile(updated)
   }
 
+  const handleLogout = () => {
+    logoutUser()
+    window.location.reload()
+  }
+
   if (!profile) {
     return (
       <div className="rounded-2xl border border-stone-200 bg-white p-6 text-center text-xs text-stone-500">
-        Loading profile...
+        Loading settings...
       </div>
     )
   }
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-base font-bold text-stone-900">
-          {t('profile.title')}
-        </h2>
-        <p className="mt-0.5 text-xs text-stone-500">{t('profile.subtitle')}</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-bold text-stone-900">
+            {t('profile.title')}
+          </h2>
+          <p className="mt-0.5 text-xs text-stone-500">
+            {t('profile.subtitle')}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span>Logout</span>
+        </button>
       </div>
 
-      {/* Account Mode Selector */}
+      {/* Name */}
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
+          <User className="h-3.5 w-3.5" />
+          <span>Name</span>
+        </h3>
+        <p className="mt-2 text-sm font-bold text-stone-900">{profile.name}</p>
+      </section>
+
+      {/* Account Type */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
         <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">
-          {t('profile.accountMode')}
+          Account Type
         </h3>
         <div className="mt-2.5 grid grid-cols-3 gap-2">
-          {MODE_OPTIONS.map(({ value, icon: Icon }) => {
+          {MODE_OPTIONS.map(({ value, label, icon: Icon }) => {
             const active = profile.mode === value
             return (
               <button
@@ -97,75 +154,68 @@ export function ProfileSettingsPage() {
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                <span>{t(`profile.modes.${value}`)}</span>
+                <span>{label}</span>
               </button>
             )
           })}
         </div>
       </section>
 
-      {/* Shared Members List */}
+      {/* Members */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-        <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
-            <Users className="h-3.5 w-3.5" />
-            <span>{t('profile.members')}</span>
-          </h3>
-          <span className="text-[11px] font-medium text-stone-400">
-            {profile.householdName}
-          </span>
-        </div>
+        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
+          <Users className="h-3.5 w-3.5" />
+          <span>Members</span>
+        </h3>
 
-        <ul className="mt-3 space-y-2.5">
+        <form
+          onSubmit={(e) => void handleAddMember(e)}
+          className="mt-2.5 flex gap-2"
+        >
+          <input
+            type="text"
+            value={newMemberName}
+            onChange={(e) => setNewMemberName(e.target.value)}
+            placeholder="Add member name"
+            className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+          />
+          <button
+            type="submit"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add</span>
+          </button>
+        </form>
+
+        <ul className="mt-3 space-y-2">
           {profile.members.map((member) => (
             <li
               key={member.id}
               className="flex items-center justify-between rounded-xl bg-stone-50 px-3 py-2"
             >
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
+                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
                   {member.initials}
                 </div>
-                <div>
-                  <p className="text-xs font-bold text-stone-900">
-                    {member.name}
-                  </p>
-                  <p className="text-[11px] text-stone-500">{member.role}</p>
-                </div>
+                <span className="text-xs font-semibold text-stone-900">
+                  {member.name}
+                </span>
               </div>
+              <button
+                type="button"
+                onClick={() => void handleRemoveMember(member.id)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-200/70 hover:text-red-600"
+                aria-label={`Remove ${member.name}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </li>
           ))}
         </ul>
       </section>
 
-      {/* Language Selector */}
-      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
-          <Globe className="h-3.5 w-3.5" />
-          <span>{t('profile.language')}</span>
-        </h3>
-        <div className="mt-2.5 grid grid-cols-3 gap-2">
-          {LANGUAGE_OPTIONS.map((lang) => {
-            const active = i18n.language === lang.code
-            return (
-              <button
-                key={lang.code}
-                type="button"
-                onClick={() => void handleLanguageChange(lang.code)}
-                className={`rounded-xl border px-2 py-2 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
-                }`}
-              >
-                {lang.label}
-              </button>
-            )
-          })}
-        </div>
-      </section>
-
-      {/* Alert Toggles */}
+      {/* Expiry Alert Schedule (Kept Intact) */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
           <Bell className="h-3.5 w-3.5" />
