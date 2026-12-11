@@ -27,20 +27,20 @@ export function AppShell() {
   const subtitleText = t('app.subtitle').replace(/\s*[·•-]\s*SDG.*$/i, '')
 
   return (
-    <div className="min-h-dvh bg-stone-100">
-      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-stone-50 shadow-sm">
+    <div className="min-h-dvh bg-stone-100 dark:bg-stone-950">
+      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-stone-50 shadow-sm dark:bg-stone-950">
         {/* Top Header */}
-        <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-white/95 px-4 py-3 backdrop-blur-sm">
+        <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-white/95 px-4 py-3 backdrop-blur-sm dark:border-stone-800 dark:bg-stone-900/95">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
                 <Leaf className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h1 className="truncate text-base font-bold leading-tight text-stone-900">
+                <h1 className="truncate text-base font-bold leading-tight text-stone-900 dark:text-stone-100">
                   {t('app.name')}
                 </h1>
-                <p className="truncate text-[11px] font-medium text-stone-500">
+                <p className="truncate text-[11px] font-medium text-stone-500 dark:text-stone-400">
                   {subtitleText}
                 </p>
               </div>
@@ -48,7 +48,7 @@ export function AppShell() {
 
             {/* Language Switcher */}
             <div
-              className="flex shrink-0 items-center rounded-lg border border-stone-200 bg-stone-100 p-0.5"
+              className="flex shrink-0 items-center rounded-lg border border-stone-200 bg-stone-100 p-0.5 dark:border-stone-700 dark:bg-stone-800"
               role="group"
               aria-label="Language switcher"
             >
@@ -62,7 +62,7 @@ export function AppShell() {
                     className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors ${
                       active
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-stone-600 hover:text-stone-900'
+                        : 'text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white'
                     }`}
                   >
                     {lang.label}
@@ -81,7 +81,7 @@ export function AppShell() {
         {/* Bottom Navigation */}
         <nav
           aria-label="Bottom Navigation"
-          className="fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-stone-200 bg-white/95 px-2 py-1.5 backdrop-blur-sm"
+          className="fixed bottom-0 left-1/2 z-20 w-full max-w-md -translate-x-1/2 border-t border-stone-200 bg-white/95 px-2 py-1.5 backdrop-blur-sm dark:border-stone-800 dark:bg-stone-900/95"
         >
           <div className="grid grid-cols-4 gap-1">
             <NavLink
@@ -90,8 +90,8 @@ export function AppShell() {
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-700 font-semibold'
-                    : 'text-stone-500 hover:text-stone-800'
+                    ? 'bg-emerald-50 font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200'
                 }`
               }
             >
@@ -104,8 +104,8 @@ export function AppShell() {
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-700 font-semibold'
-                    : 'text-stone-500 hover:text-stone-800'
+                    ? 'bg-emerald-50 font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200'
                 }`
               }
             >
@@ -118,8 +118,8 @@ export function AppShell() {
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-700 font-semibold'
-                    : 'text-stone-500 hover:text-stone-800'
+                    ? 'bg-emerald-50 font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200'
                 }`
               }
             >
@@ -132,8 +132,8 @@ export function AppShell() {
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-700 font-semibold'
-                    : 'text-stone-500 hover:text-stone-800'
+                    ? 'bg-emerald-50 font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200'
                 }`
               }
             >

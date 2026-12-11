@@ -68,27 +68,6 @@ export interface UpsertResult {
   merged: boolean
 }
 
-function findMatchingItem(
-  items: PantryItem[],
-  barcode?: string,
-  name?: string,
-): PantryItem | undefined {
-  const cleanBarcode = barcode?.trim()
-  if (cleanBarcode) {
-    const byBarcode = items.find(
-      (item) => item.barcode && item.barcode.trim() === cleanBarcode,
-    )
-    if (byBarcode) return byBarcode
-  }
-
-  const cleanName = name?.trim().toLowerCase()
-  if (cleanName) {
-    return items.find((item) => item.name.trim().toLowerCase() === cleanName)
-  }
-
-  return undefined
-}
-
 function computeShortenedOpenedExpiry(item: PantryItem): string {
   const remainingDays = getDaysUntilExpiry(item.expiryDate)
   if (remainingDays <= 1) {
@@ -136,7 +115,10 @@ interface OpenFoodFactsResponse {
   product?: OpenFoodFactsProduct
 }
 
-function inferStorageFromProduct(name: string, categoriesText: string): StorageType {
+function inferStorageFromProduct(
+  name: string,
+  categoriesText: string,
+): StorageType {
   const combined = `${name} ${categoriesText}`.toLowerCase()
   if (
     combined.includes('frozen') ||
@@ -217,7 +199,9 @@ function parseOffExpirationDate(raw?: string): string | undefined {
     const day = Number(dmyMatch[1])
     const month = Number(dmyMatch[2]) - 1
     const year =
-      dmyMatch[3].length === 2 ? 2000 + Number(dmyMatch[3]) : Number(dmyMatch[3])
+      dmyMatch[3].length === 2
+        ? 2000 + Number(dmyMatch[3])
+        : Number(dmyMatch[3])
     const d = new Date(year, month, day)
     if (!Number.isNaN(d.getTime())) {
       return formatIsoDate(d)
@@ -256,38 +240,9 @@ export async function lookupBarcode(
     return { source: 'not_found' }
   }
 
-  const currentItems = USE_MOCK ? mockItems : await getItems()
-
-  const existingByBarcode = findMatchingItem(currentItems, cleanCode)
   const localCacheMatch = MOCK_BARCODE_CATALOG.find(
     (entry) => entry.barcode === cleanCode,
   )
-
-  if (existingByBarcode) {
-    const fallbackEst = estimateExpiryFromIndianDB(
-      existingByBarcode.name,
-      existingByBarcode.storage,
-    )
-    return {
-      existingItem: { ...existingByBarcode },
-      catalogMatch: localCacheMatch
-        ? { ...localCacheMatch }
-        : {
-            barcode: cleanCode,
-            name: existingByBarcode.name,
-            category: existingByBarcode.category,
-            defaultUnit: existingByBarcode.unit,
-            defaultStorage: existingByBarcode.storage,
-            estimatedValueInr: existingByBarcode.estimatedValueInr,
-            weightKg: existingByBarcode.weightKg,
-            defaultShelfLifeDays: fallbackEst.shelfLifeDays,
-          },
-      source: 'shelf',
-      estimatedExpiryDate: existingByBarcode.expiryDate,
-      expirySource: existingByBarcode.expirySource,
-      shelfLifeTip: fallbackEst.quickTip,
-    }
-  }
 
   const offProduct = await fetchOpenFoodFactsProduct(cleanCode)
   if (offProduct) {
@@ -299,7 +254,9 @@ export async function lookupBarcode(
       `Product ${cleanCode}`
     const brandPrefix =
       offProduct.brands &&
-      !rawName.toLowerCase().includes(offProduct.brands.split(',')[0].trim().toLowerCase())
+      !rawName
+        .toLowerCase()
+        .includes(offProduct.brands.split(',')[0].trim().toLowerCase())
         ? `${offProduct.brands.split(',')[0].trim()} `
         : ''
     const resolvedName = `${brandPrefix}${rawName}`.trim()
@@ -324,16 +281,7 @@ export async function lookupBarcode(
       ? 'manual'
       : 'indian_db_fallback'
 
-    const matchedOnShelfByName = findMatchingItem(
-      currentItems,
-      undefined,
-      resolvedName,
-    )
-
     return {
-      existingItem: matchedOnShelfByName
-        ? { ...matchedOnShelfByName }
-        : undefined,
       catalogMatch: {
         barcode: cleanCode,
         name: resolvedName,
@@ -352,11 +300,6 @@ export async function lookupBarcode(
   }
 
   if (localCacheMatch) {
-    const existingByName = findMatchingItem(
-      currentItems,
-      cleanCode,
-      localCacheMatch.name,
-    )
     const indianEstimate = estimateExpiryFromIndianDB(
       localCacheMatch.name,
       localCacheMatch.defaultStorage,
@@ -368,7 +311,6 @@ export async function lookupBarcode(
 
     return {
       catalogMatch: { ...localCacheMatch },
-      existingItem: existingByName ? { ...existingByName } : undefined,
       source: 'indian_cache',
       estimatedExpiryDate,
       expirySource: 'indian_db_fallback',
@@ -395,38 +337,35 @@ export async function upsertItem(
     })
   }
 
-  const existing = findMatchingItem(mockItems, input.barcode, input.name)
-
-  if (existing) {
-    const earliestExpiry =
-      input.expiryDate < existing.expiryDate
-        ? input.expiryDate
-        : existing.expiryDate
-
-    const updated: PantryItem = {
-      ...existing,
-      quantity: Number((existing.quantity + input.quantity).toFixed(2)),
-      estimatedValueInr: Math.round(
-        existing.estimatedValueInr + input.estimatedValueInr,
-      ),
-      weightKg: Number((existing.weightKg + input.weightKg).toFixed(2)),
-      expiryDate: earliestExpiry,
-      expirySource: input.expirySource,
-      storage: input.storage,
-      batchCode: input.batchCode || existing.batchCode,
-      addedBy: input.addedBy || existing.addedBy,
-      dosageOrStrength: input.dosageOrStrength || existing.dosageOrStrength,
-      storageCondition: input.storageCondition || existing.storageCondition,
-      isPrescription:
-        input.isPrescription !== undefined
-          ? input.isPrescription
-          : existing.isPrescription,
+  if (input.id) {
+    const existingIndex = mockItems.findIndex((item) => item.id === input.id)
+    if (existingIndex !== -1) {
+      const existing = mockItems[existingIndex]
+      const updated: PantryItem = {
+        ...existing,
+        name: input.name.trim(),
+        category: input.category,
+        quantity: input.quantity,
+        unit: input.unit,
+        storage: input.storage,
+        expiryDate: input.expiryDate,
+        originalExpiryDate: input.originalExpiryDate,
+        expirySource: input.expirySource,
+        isOpened: Boolean(input.isOpened),
+        openedDate: input.openedDate,
+        estimatedValueInr: input.estimatedValueInr,
+        weightKg: input.weightKg,
+        batchCode: input.batchCode?.trim() || undefined,
+        addedBy: input.addedBy || existing.addedBy,
+        dosageOrStrength: input.dosageOrStrength?.trim() || undefined,
+        storageCondition: input.storageCondition,
+        isPrescription: input.isPrescription,
+      }
+      mockItems = mockItems.map((item, idx) =>
+        idx === existingIndex ? updated : item,
+      )
+      return { item: { ...updated }, merged: false }
     }
-
-    mockItems = mockItems.map((item) =>
-      item.id === existing.id ? updated : item,
-    )
-    return { item: { ...updated }, merged: true }
   }
 
   const created: PantryItem = {
@@ -455,6 +394,15 @@ export async function upsertItem(
 
   mockItems = [created, ...mockItems]
   return { item: { ...created }, merged: false }
+}
+
+export async function deletePantryItem(itemId: string): Promise<void> {
+  if (!USE_MOCK) {
+    await apiRequest<void>(`/pantry/items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    }).catch(() => null)
+  }
+  mockItems = mockItems.filter((item) => item.id !== itemId)
 }
 
 export async function toggleOpened(

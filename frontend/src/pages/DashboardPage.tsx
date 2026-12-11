@@ -7,14 +7,17 @@ import {
   LockOpen,
   Package,
   Pencil,
+  Pill,
   Scale,
   Share2,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
+import { apiRequest } from '../api/client'
 import {
   getItems,
   getUserProfile,
@@ -23,9 +26,16 @@ import {
   upsertItem,
 } from '../api/pantryService'
 import { getDaysUntilExpiry } from '../data/indianShelfLife'
-import type { PantryItem, StorageType, UserProfile } from '../types'
+import {
+  ITEM_CATEGORIES,
+  isMedicineCategory,
+  type MedicineStorageCondition,
+  type PantryItem,
+  type StorageType,
+  type UserProfile,
+} from '../types'
 
-type FilterChip = 'all' | 'expiring_soon' | 'expired' | 'fridge'
+type FilterChip = 'all' | 'expiring_soon' | 'expired' | 'fridge' | 'medicine'
 
 export function DashboardPage() {
   const { t } = useTranslation()
@@ -44,7 +54,13 @@ export function DashboardPage() {
   const [editExpiryDate, setEditExpiryDate] = useState('')
   const [editValueInr, setEditValueInr] = useState('0')
   const [editWeightKg, setEditWeightKg] = useState('0')
+  const [editBatchCode, setEditBatchCode] = useState('')
+  const [editDosage, setEditDosage] = useState('')
+  const [editStorageCondition, setEditStorageCondition] =
+    useState<MedicineStorageCondition>('room_temp')
   const [savingEdit, setSavingEdit] = useState(false)
+
+  const isEditingMedicine = isMedicineCategory(editCategory)
 
   const refreshData = async () => {
     const [loadedItems, loadedProfile] = await Promise.all([
@@ -69,6 +85,8 @@ export function DashboardPage() {
     }
   }, [])
 
+  const expiryWindowDays = profile?.expiryAlertDays ?? 2
+
   const fefoSortedItems = useMemo(() => {
     return [...items].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))
   }, [items])
@@ -76,9 +94,9 @@ export function DashboardPage() {
   const expiringSoonItems = useMemo(() => {
     return fefoSortedItems.filter((item) => {
       const days = getDaysUntilExpiry(item.expiryDate)
-      return days >= 0 && days <= 2
+      return days >= 0 && days <= expiryWindowDays
     })
-  }, [fefoSortedItems])
+  }, [fefoSortedItems, expiryWindowDays])
 
   const expiredItems = useMemo(() => {
     return fefoSortedItems.filter(
@@ -88,6 +106,10 @@ export function DashboardPage() {
 
   const fridgeItemsCount = useMemo(() => {
     return fefoSortedItems.filter((item) => item.storage === 'fridge').length
+  }, [fefoSortedItems])
+
+  const medicineItems = useMemo(() => {
+    return fefoSortedItems.filter((item) => isMedicineCategory(item.category))
   }, [fefoSortedItems])
 
   const filteredItems = useMemo(() => {
@@ -100,8 +122,17 @@ export function DashboardPage() {
     if (activeFilter === 'fridge') {
       return fefoSortedItems.filter((item) => item.storage === 'fridge')
     }
+    if (activeFilter === 'medicine') {
+      return medicineItems
+    }
     return fefoSortedItems
-  }, [activeFilter, expiringSoonItems, expiredItems, fefoSortedItems])
+  }, [
+    activeFilter,
+    expiringSoonItems,
+    expiredItems,
+    fefoSortedItems,
+    medicineItems,
+  ])
 
   const handleToggleOpened = async (itemId: string) => {
     setBusyId(itemId)
@@ -127,6 +158,18 @@ export function DashboardPage() {
     }
   }
 
+  const handleDeleteItem = async (item: PantryItem) => {
+    setBusyId(item.id)
+    try {
+      await apiRequest(`/pantry/items/${encodeURIComponent(item.id)}`, {
+        method: 'DELETE',
+      }).catch(() => null)
+      setItems((prev) => prev.filter((entry) => entry.id !== item.id))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const openEditModal = (item: PantryItem) => {
     setEditingItem(item)
     setEditName(item.name)
@@ -137,12 +180,26 @@ export function DashboardPage() {
     setEditExpiryDate(item.expiryDate)
     setEditValueInr(String(item.estimatedValueInr))
     setEditWeightKg(String(item.weightKg))
+    setEditBatchCode(item.batchCode ?? '')
+    setEditDosage(item.dosageOrStrength ?? '')
+    setEditStorageCondition(item.storageCondition ?? 'room_temp')
+  }
+
+  const handleEditCategoryChange = (nextCategory: string) => {
+    setEditCategory(nextCategory)
+    if (!isMedicineCategory(nextCategory)) {
+      setEditDosage('')
+      setEditStorageCondition('room_temp')
+    } else if (editStorage === 'fridge') {
+      setEditStorage('pantry')
+    }
   }
 
   const handleSaveEdit = async (e: FormEvent) => {
     e.preventDefault()
     if (!editingItem || !editName.trim()) return
 
+    const nextIsMed = isMedicineCategory(editCategory)
     setSavingEdit(true)
     try {
       await upsertItem({
@@ -159,9 +216,11 @@ export function DashboardPage() {
         isOpened: editingItem.isOpened,
         openedDate: editingItem.openedDate,
         estimatedValueInr: Number(editValueInr) || 0,
-        weightKg: Number(editWeightKg) || 0,
-        batchCode: editingItem.batchCode,
+        weightKg: nextIsMed ? 0.1 : Number(editWeightKg) || 0,
+        batchCode: editBatchCode.trim() || undefined,
         addedBy: editingItem.addedBy,
+        dosageOrStrength: nextIsMed ? editDosage.trim() || undefined : undefined,
+        storageCondition: nextIsMed ? editStorageCondition : undefined,
       })
       setEditingItem(null)
       await refreshData()
@@ -195,7 +254,7 @@ export function DashboardPage() {
         classes: 'bg-rose-100 text-rose-700 border-rose-200',
       }
     }
-    if (days <= 2) {
+    if (days <= expiryWindowDays) {
       return {
         label: t('dashboard.expiresInDays', { count: days }),
         classes: 'bg-amber-100 text-amber-800 border-amber-200',
@@ -206,6 +265,11 @@ export function DashboardPage() {
       classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     }
   }
+
+  const foodExpiringSoon = useMemo(
+    () => expiringSoonItems.filter((i) => !isMedicineCategory(i.category)),
+    [expiringSoonItems],
+  )
 
   return (
     <div className="space-y-4">
@@ -237,7 +301,7 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {expiringSoonItems.length > 0 && (
+      {foodExpiringSoon.length > 0 && (
         <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5 shadow-xs">
           <div className="flex items-start gap-2.5">
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
@@ -246,15 +310,15 @@ export function DashboardPage() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-amber-950">
-                  {t('dashboard.useFirstTitle')} ({expiringSoonItems.length})
+                  {t('dashboard.useFirstTitle')} ({foodExpiringSoon.length})
                 </h2>
                 <Sparkles className="h-4 w-4 shrink-0 text-amber-600" />
               </div>
               <p className="mt-0.5 text-xs text-amber-800">
-                {t('dashboard.useFirstSubtitle')}
+                {t('dashboard.useFirstSubtitle', { days: expiryWindowDays })}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {expiringSoonItems.slice(0, 4).map((item) => (
+                {foodExpiringSoon.slice(0, 4).map((item) => (
                   <span
                     key={item.id}
                     className="rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
@@ -304,7 +368,8 @@ export function DashboardPage() {
                 : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
             }`}
           >
-            {t('dashboard.filters.expiringSoon')} ({expiringSoonItems.length})
+            {t('dashboard.filters.expiringSoon', { days: expiryWindowDays })} (
+            {expiringSoonItems.length})
           </button>
 
           <button
@@ -330,6 +395,22 @@ export function DashboardPage() {
           >
             {t('dashboard.filters.fridge')} ({fridgeItemsCount})
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveFilter('medicine')}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeFilter === 'medicine'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+            }`}
+          >
+            <Pill className="h-3 w-3" />
+            <span>
+              {t('dashboard.filters.medicine', 'Medicines')} (
+              {medicineItems.length})
+            </span>
+          </button>
         </div>
       </section>
 
@@ -345,6 +426,7 @@ export function DashboardPage() {
           filteredItems.map((item) => {
             const badge = formatExpiryBadge(item.expiryDate)
             const isExpired = getDaysUntilExpiry(item.expiryDate) < 0
+            const isMed = isMedicineCategory(item.category)
             const isBusy = busyId === item.id
 
             return (
@@ -354,24 +436,58 @@ export function DashboardPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="truncate text-sm font-bold text-stone-900">
-                      {item.name}
-                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      {isMed && (
+                        <Pill className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                      )}
+                      <h3 className="truncate text-sm font-bold text-stone-900">
+                        {item.name}
+                      </h3>
+                    </div>
                     <p className="mt-0.5 text-xs text-stone-500">
                       {item.quantity} {item.unit} ·{' '}
-                      {isExpired ? 'Expired' : item.category} ·{' '}
-                      {t(`dashboard.storage.${item.storage}`)}
+                      {isExpired
+                        ? 'Expired'
+                        : isMed
+                          ? 'Medicine'
+                          : item.category}{' '}
+                      · {t(`dashboard.storage.${item.storage}`)}
                     </p>
+                    {isMed &&
+                      (item.dosageOrStrength || item.storageCondition) && (
+                        <p className="mt-0.5 text-[11px] font-medium text-indigo-700">
+                          {[
+                            item.dosageOrStrength,
+                            item.storageCondition === 'refrigerated'
+                              ? 'Refrigerated'
+                              : item.storageCondition === 'room_temp'
+                                ? 'Room Temp'
+                                : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => openEditModal(item)}
                       className="rounded-lg border border-stone-200 bg-stone-50 p-1.5 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
                       aria-label={`Edit ${item.name}`}
                     >
                       <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleDeleteItem(item)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 hover:text-rose-800"
+                      aria-label={`Delete ${item.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.classes}`}
@@ -391,6 +507,11 @@ export function DashboardPage() {
                   <span className="rounded-md bg-stone-100 px-2 py-0.5 font-medium text-stone-600">
                     ₹{item.estimatedValueInr}
                   </span>
+                  {item.batchCode && (
+                    <span className="rounded-md bg-stone-100 px-2 py-0.5 font-medium text-stone-600">
+                      {item.batchCode}
+                    </span>
+                  )}
                   <span className="ml-auto text-[11px] text-stone-400">
                     {t('dashboard.addedBy', { name: item.addedBy })}
                   </span>
@@ -420,15 +541,17 @@ export function DashboardPage() {
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleShareItem(item)}
-                    className="flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
-                  >
-                    <Share2 className="h-3.5 w-3.5" />
-                    <span>Share</span>
-                  </button>
+                  {!isMed && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleShareItem(item)}
+                      className="flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span>Share</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -447,13 +570,15 @@ export function DashboardPage() {
       </section>
 
       {editingItem && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/50 p-4">
           <form
             onSubmit={(e) => void handleSaveEdit(e)}
             className="w-full max-w-md space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-lg"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-stone-900">Edit Item</h3>
+              <h3 className="text-sm font-bold text-stone-900">
+                {isEditingMedicine ? 'Edit Medicine' : 'Edit Item'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setEditingItem(null)}
@@ -525,16 +650,29 @@ export function DashboardPage() {
                 <label className="mb-1 block text-xs font-semibold text-stone-700">
                   Category
                 </label>
-                <input
-                  type="text"
+                <select
                   value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value)}
+                  onChange={(e) => handleEditCategoryChange(e.target.value)}
                   className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
-                />
+                >
+                  {ITEM_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat === 'medicine' ? 'Medicine' : cat}
+                    </option>
+                  ))}
+                  {!ITEM_CATEGORIES.includes(
+                    editCategory as (typeof ITEM_CATEGORIES)[number],
+                  ) &&
+                    editCategory && (
+                      <option value={editCategory}>{editCategory}</option>
+                    )}
+                </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div
+              className={`grid gap-2 ${isEditingMedicine ? 'grid-cols-2' : 'grid-cols-3'}`}
+            >
               <div>
                 <label className="mb-1 block text-xs font-semibold text-stone-700">
                   Expiry Date
@@ -561,19 +699,77 @@ export function DashboardPage() {
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-stone-700">
-                  Weight (kg)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={editWeightKg}
-                  onChange={(e) => setEditWeightKg(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
-                />
-              </div>
+              {!isEditingMedicine && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-stone-700">
+                    Weight (kg)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editWeightKg}
+                    onChange={(e) => setEditWeightKg(e.target.value)}
+                    className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+                  />
+                </div>
+              )}
             </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-700">
+                Batch / Note
+              </label>
+              <input
+                type="text"
+                value={editBatchCode}
+                onChange={(e) => setEditBatchCode(e.target.value)}
+                placeholder="Batch code or note"
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+
+            {isEditingMedicine && (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                  Medicine Details
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+                      Dosage / Strength
+                    </label>
+                    <input
+                      type="text"
+                      value={editDosage}
+                      onChange={(e) => setEditDosage(e.target.value)}
+                      placeholder="e.g., 500mg"
+                      className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+                      Storage Condition
+                    </label>
+                    <select
+                      value={editStorageCondition}
+                      onChange={(e) =>
+                        setEditStorageCondition(
+                          e.target.value as MedicineStorageCondition,
+                        )
+                      }
+                      className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
+                    >
+                      <option value="room_temp">Room Temp</option>
+                      <option value="refrigerated">Refrigerated</option>
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  Note: Requires prescription (Rx) — not eligible for community
+                  sharing.
+                </p>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button

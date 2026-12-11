@@ -2,216 +2,327 @@ import type { StorageType } from '../types'
 
 export interface IndianShelfLifeEntry {
   id: string
-  label: string
+  matchedLabel: string
   keywords: string[]
   category: string
   shelfLifeDays: Record<StorageType, number>
   openedCapDays: Record<StorageType, number>
+  estimatedValueInr: number
+  defaultWeightKg: number
   quickTip: string
 }
 
 export const INDIAN_SHELF_LIFE_DB: IndianShelfLifeEntry[] = [
+  // Fruits (Fresh Produce)
   {
-    id: 'curd-dahi',
-    label: 'Curd / Dahi',
-    keywords: ['curd', 'dahi', 'yogurt', 'mosaru', 'raita'],
-    category: 'Dairy',
-    shelfLifeDays: {
-      fridge: 5,
-      pantry: 1,
-      freezer: 30,
-    },
-    openedCapDays: {
-      fridge: 3,
-      pantry: 1,
-      freezer: 14,
-    },
-    quickTip: 'Use sour curd for kadhi, raita, or dosa batter fermentation.',
+    id: 'banana',
+    matchedLabel: 'Banana',
+    keywords: ['banana', 'elaichi banana', 'robusta', 'nendra'],
+    category: 'Fresh Produce',
+    shelfLifeDays: { fridge: 4, pantry: 3, freezer: 45 },
+    openedCapDays: { fridge: 2, pantry: 2, freezer: 30 },
+    estimatedValueInr: 40,
+    defaultWeightKg: 0.5,
+    quickTip: 'Keep away from ripe apples/tomatoes in pantry to slow ripening.',
   },
   {
-    id: 'idli-dosa-batter',
-    label: 'Idli / Dosa Batter',
-    keywords: ['idli', 'dosa', 'batter', 'uttapam', 'attu'],
+    id: 'apple',
+    matchedLabel: 'Apple',
+    keywords: ['apple', 'shimla apple', 'kashmiri apple'],
+    category: 'Fresh Produce',
+    shelfLifeDays: { fridge: 21, pantry: 7, freezer: 60 },
+    openedCapDays: { fridge: 10, pantry: 4, freezer: 30 },
+    estimatedValueInr: 120,
+    defaultWeightKg: 0.5,
+    quickTip: 'Refrigerate in a perforated bag for crispness.',
+  },
+  {
+    id: 'mango',
+    matchedLabel: 'Mango',
+    keywords: ['mango', 'alphonso', 'kesar', 'totapuri', 'banganapalli'],
+    category: 'Fresh Produce',
+    shelfLifeDays: { fridge: 7, pantry: 4, freezer: 60 },
+    openedCapDays: { fridge: 3, pantry: 1, freezer: 45 },
+    estimatedValueInr: 150,
+    defaultWeightKg: 0.75,
+    quickTip: 'Ripen at room temperature first, then chill.',
+  },
+  {
+    id: 'citrus_grapes',
+    matchedLabel: 'Citrus & Grapes',
+    keywords: ['orange', 'mosambi', 'sweet lime', 'grapes', 'pomegranate', 'guava', 'papaya'],
+    category: 'Fresh Produce',
+    shelfLifeDays: { fridge: 10, pantry: 4, freezer: 45 },
+    openedCapDays: { fridge: 4, pantry: 2, freezer: 30 },
+    estimatedValueInr: 80,
+    defaultWeightKg: 0.5,
+    quickTip: 'Wash only right before eating to avoid moisture spoilage.',
+  },
+
+  // Fresh Produce (Vegetables & Herbs)
+  {
+    id: 'leafy_greens',
+    matchedLabel: 'Leafy Greens (Palak / Coriander)',
+    keywords: ['palak', 'spinach', 'coriander', 'dhaniya', 'methi', 'fenugreek', 'curry leaves', 'pudina', 'mint', 'lettuce'],
+    category: 'Fresh Produce',
+    shelfLifeDays: { fridge: 4, pantry: 1, freezer: 30 },
+    openedCapDays: { fridge: 2, pantry: 1, freezer: 20 },
+    estimatedValueInr: 25,
+    defaultWeightKg: 0.25,
+    quickTip: 'Wrap loosely in dry paper/cloth inside an open container.',
+  },
+  {
+    id: 'tomato_veg',
+    matchedLabel: 'Tomatoes & Daily Vegetables',
+    keywords: ['tomato', 'onion', 'potato', 'bhindi', 'okra', 'brinjal', 'capsicum', 'carrot', 'beans', 'cabbage', 'cauliflower'],
+    category: 'Fresh Produce',
+    shelfLifeDays: { fridge: 7, pantry: 4, freezer: 45 },
+    openedCapDays: { fridge: 3, pantry: 2, freezer: 30 },
+    estimatedValueInr: 45,
+    defaultWeightKg: 0.5,
+    quickTip: 'Store potatoes and onions separately from tomatoes.',
+  },
+
+  // Medicine
+  {
+    id: 'medicine_tablets',
+    matchedLabel: 'Medicine Tablets / Capsules',
+    keywords: ['tablet', 'tablets', 'capsule', 'capsules', 'paracetamol', 'dolo', 'crocin', 'azithromycin', 'ibuprofen', 'pantoprazole', 'medicine', 'strip'],
+    category: 'medicine',
+    shelfLifeDays: { fridge: 180, pantry: 180, freezer: 30 },
+    openedCapDays: { fridge: 90, pantry: 90, freezer: 15 },
+    estimatedValueInr: 65,
+    defaultWeightKg: 0.05,
+    quickTip: 'Check the exact printed strip expiry and keep dry.',
+  },
+  {
+    id: 'medicine_syrup_drops',
+    matchedLabel: 'Medicine Syrup / Drops / Ointment',
+    keywords: ['syrup', 'suspension', 'drops', 'eye drops', 'ear drops', 'ointment', 'gel', 'cream', 'inhaler'],
+    category: 'medicine',
+    shelfLifeDays: { fridge: 90, pantry: 60, freezer: 7 },
+    openedCapDays: { fridge: 30, pantry: 21, freezer: 7 },
+    estimatedValueInr: 95,
+    defaultWeightKg: 0.1,
+    quickTip: 'Once opened, syrups and drops usually have a shorter usable window.',
+  },
+
+  // Dairy
+  {
+    id: 'curd_dahi',
+    matchedLabel: 'Curd / Dahi',
+    keywords: ['curd', 'dahi', 'yogurt', 'yoghurt', 'chaas', 'buttermilk', 'lassi'],
+    category: 'Dairy',
+    shelfLifeDays: { fridge: 5, pantry: 1, freezer: 30 },
+    openedCapDays: { fridge: 2, pantry: 1, freezer: 20 },
+    estimatedValueInr: 35,
+    defaultWeightKg: 0.4,
+    quickTip: 'Use a clean dry spoon so curd stays less sour.',
+  },
+  {
+    id: 'milk',
+    matchedLabel: 'Milk',
+    keywords: ['milk', 'toned milk', 'full cream', 'nandini', 'amul milk'],
+    category: 'Dairy',
+    shelfLifeDays: { fridge: 4, pantry: 1, freezer: 30 },
+    openedCapDays: { fridge: 2, pantry: 1, freezer: 20 },
+    estimatedValueInr: 32,
+    defaultWeightKg: 0.5,
+    quickTip: 'Boil or keep chilled at the back of the fridge.',
+  },
+  {
+    id: 'paneer_cheese_butter',
+    matchedLabel: 'Paneer / Cheese / Butter',
+    keywords: ['paneer', 'cottage cheese', 'cheese', 'butter', 'ghee'],
+    category: 'Dairy',
+    shelfLifeDays: { fridge: 7, pantry: 2, freezer: 45 },
+    openedCapDays: { fridge: 3, pantry: 1, freezer: 30 },
+    estimatedValueInr: 90,
+    defaultWeightKg: 0.2,
+    quickTip: 'Keep paneer submerged in water in the fridge, changed daily.',
+  },
+
+  // Fermented Staples
+  {
+    id: 'idli_dosa_batter',
+    matchedLabel: 'Idli / Dosa Batter',
+    keywords: ['batter', 'idli batter', 'dosa batter', 'fermented'],
     category: 'Fermented Staples',
-    shelfLifeDays: {
-      fridge: 4,
-      pantry: 1,
-      freezer: 21,
-    },
-    openedCapDays: {
-      fridge: 2,
-      pantry: 1,
-      freezer: 14,
-    },
-    quickTip: 'Add a pinch of cumin & chopped onions for quick crispy uttapam.',
+    shelfLifeDays: { fridge: 5, pantry: 1, freezer: 30 },
+    openedCapDays: { fridge: 2, pantry: 1, freezer: 20 },
+    estimatedValueInr: 55,
+    defaultWeightKg: 0.5,
+    quickTip: 'Leave headroom in the container as fermentation continues.',
   },
+
+  // Cooked Meals
   {
-    id: 'cooked-rice',
-    label: 'Cooked Rice / Anna',
-    keywords: ['cooked rice', 'rice', 'anna', 'chawal', 'pulao', 'biryani'],
+    id: 'cooked_meals',
+    matchedLabel: 'Cooked Meals (Dal / Curry / Rice)',
+    keywords: ['dal', 'sambar', 'rasam', 'curry', 'sabzi', 'rice', 'biryani', 'chapati', 'roti', 'cooked', 'leftover'],
     category: 'Cooked Meals',
-    shelfLifeDays: {
-      fridge: 2,
-      pantry: 0,
-      freezer: 14,
-    },
-    openedCapDays: {
-      fridge: 1,
-      pantry: 0,
-      freezer: 10,
-    },
-    quickTip: 'Reheat thoroughly and toss into lemon rice, curd rice, or veg fried rice.',
+    shelfLifeDays: { fridge: 3, pantry: 1, freezer: 30 },
+    openedCapDays: { fridge: 2, pantry: 1, freezer: 20 },
+    estimatedValueInr: 85,
+    defaultWeightKg: 0.5,
+    quickTip: 'Cool before refrigerating and reheat thoroughly once.',
   },
+
+  // Breads & Grains
   {
-    id: 'chapati-roti',
-    label: 'Chapati / Roti',
-    keywords: ['chapati', 'roti', 'phulka', 'paratha', 'bhakri'],
+    id: 'breads_grains',
+    matchedLabel: 'Bread / Pav / Bun',
+    keywords: ['bread', 'pav', 'bun', 'loaf', 'kulcha', 'naan'],
     category: 'Breads & Grains',
-    shelfLifeDays: {
-      fridge: 3,
-      pantry: 1,
-      freezer: 30,
-    },
-    openedCapDays: {
-      fridge: 2,
-      pantry: 1,
-      freezer: 15,
-    },
-    quickTip: 'Shred leftover chapatis for masala chapati upma or kothu roti.',
+    shelfLifeDays: { fridge: 7, pantry: 4, freezer: 45 },
+    openedCapDays: { fridge: 4, pantry: 2, freezer: 30 },
+    estimatedValueInr: 35,
+    defaultWeightKg: 0.4,
+    quickTip: 'Seal tightly in a bag to prevent drying out.',
   },
+
+  // Frozen Vegetables
   {
-    id: 'milk-paneer',
-    label: 'Milk / Paneer',
-    keywords: ['milk', 'paneer', 'haalu', 'doodh', 'nandini', 'amul'],
-    category: 'Dairy',
-    shelfLifeDays: {
-      fridge: 3,
-      pantry: 0,
-      freezer: 45,
-    },
-    openedCapDays: {
-      fridge: 2,
-      pantry: 0,
-      freezer: 20,
-    },
-    quickTip: 'Simmer milk before use or turn near-expiry milk into fresh paneer/chenna.',
+    id: 'frozen_vegetables',
+    matchedLabel: 'Frozen Vegetables (Peas / Corn)',
+    keywords: ['frozen peas', 'sweet corn', 'frozen veg', 'frozen vegetable', 'frozen'],
+    category: 'Frozen Vegetables',
+    shelfLifeDays: { fridge: 3, pantry: 1, freezer: 90 },
+    openedCapDays: { fridge: 2, pantry: 1, freezer: 45 },
+    estimatedValueInr: 70,
+    defaultWeightKg: 0.5,
+    quickTip: 'Keep frozen continuously; do not refreeze thawed packs.',
   },
+
+  // Instant & Packaged
   {
-    id: 'cut-fruit',
-    label: 'Cut Fruit / Papaya / Watermelon',
-    keywords: ['cut fruit', 'fruit', 'papaya', 'watermelon', 'mango', 'apple', 'pineapple'],
-    category: 'Fresh Produce',
-    shelfLifeDays: {
-      fridge: 2,
-      pantry: 0,
-      freezer: 30,
-    },
-    openedCapDays: {
-      fridge: 1,
-      pantry: 0,
-      freezer: 14,
-    },
-    quickTip: 'Blend ripe cut fruit into lassi, smoothies, or fruit custard immediately.',
+    id: 'instant_packaged',
+    matchedLabel: 'Instant & Packaged Foods',
+    keywords: ['noodles', 'maggi', 'pasta', 'biscuit', 'biscuits', 'chips', 'namkeen', 'oats', 'poha', 'upma', 'sauce', 'pickle', 'packaged', 'instant'],
+    category: 'Instant & Packaged',
+    shelfLifeDays: { fridge: 120, pantry: 90, freezer: 180 },
+    openedCapDays: { fridge: 30, pantry: 14, freezer: 60 },
+    estimatedValueInr: 50,
+    defaultWeightKg: 0.25,
+    quickTip: 'Move open snacks or dry mixes into airtight containers.',
   },
+
+  // Flours & Grains
   {
-    id: 'cooked-dal-sambar',
-    label: 'Cooked Dal / Sambar',
-    keywords: ['dal', 'sambar', 'rasam', 'curry', 'sabzi'],
-    category: 'Cooked Meals',
-    shelfLifeDays: {
-      fridge: 3,
-      pantry: 0,
-      freezer: 21,
-    },
-    openedCapDays: {
-      fridge: 2,
-      pantry: 0,
-      freezer: 14,
-    },
-    quickTip: 'Bring to a rolling boil before serving; pair with hot steamed rice.',
+    id: 'flours_grains',
+    matchedLabel: 'Flours, Rice & Pulses',
+    keywords: ['atta', 'flour', 'maida', 'besan', 'sooji', 'rava', 'rice', 'basmati', 'dal', 'moong', 'toor', 'chana', 'rajma', 'grain', 'grains'],
+    category: 'Flours & Grains',
+    shelfLifeDays: { fridge: 180, pantry: 120, freezer: 240 },
+    openedCapDays: { fridge: 90, pantry: 60, freezer: 120 },
+    estimatedValueInr: 110,
+    defaultWeightKg: 1.0,
+    quickTip: 'Store in airtight bins away from moisture and pests.',
   },
+
+  // Others
   {
-    id: 'leafy-herbs',
-    label: 'Coriander / Curry Leaves / Spinach',
-    keywords: ['coriander', 'dhania', 'curry leaves', 'palak', 'spinach', 'methi'],
-    category: 'Fresh Produce',
-    shelfLifeDays: {
-      fridge: 5,
-      pantry: 1,
-      freezer: 20,
-    },
-    openedCapDays: {
-      fridge: 3,
-      pantry: 1,
-      freezer: 15,
-    },
-    quickTip: 'Grind wilting coriander or mint into green chutney or freeze in ice cubes.',
+    id: 'others',
+    matchedLabel: 'Pantry Item',
+    keywords: ['other', 'others', 'misc', 'miscellaneous'],
+    category: 'Others',
+    shelfLifeDays: { fridge: 14, pantry: 30, freezer: 90 },
+    openedCapDays: { fridge: 5, pantry: 14, freezer: 45 },
+    estimatedValueInr: 50,
+    defaultWeightKg: 0.3,
+    quickTip: 'Verify label instructions for best storage.',
   },
 ]
 
-const DEFAULT_FALLBACK_DAYS: Record<StorageType, number> = {
-  fridge: 4,
-  pantry: 7,
-  freezer: 30,
+export interface IndianShelfLifeEstimate {
+  matchedLabel: string
+  category: string
+  shelfLifeDays: number
+  expiryDate: string
+  estimatedValueInr: number
+  weightKg: number
+  quickTip: string
 }
 
 export function formatIsoDate(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
+  const year = date.getUTCFullYear()
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
 }
 
 export function addDaysToDate(baseDate: Date, days: number): string {
-  const result = new Date(baseDate)
-  result.setHours(0, 0, 0, 0)
-  result.setDate(result.getDate() + days)
-  return formatIsoDate(result)
-}
-
-export function getDaysUntilExpiry(expiryDate: string): number {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const target = new Date(`${expiryDate}T00:00:00`)
-  const diffMs = target.getTime() - today.getTime()
-  return Math.round(diffMs / (1000 * 60 * 60 * 24))
-}
-
-export function matchIndianShelfLifeEntry(name: string): IndianShelfLifeEntry | undefined {
-  const normalized = name.trim().toLowerCase()
-  if (!normalized) return undefined
-
-  return INDIAN_SHELF_LIFE_DB.find((entry) =>
-    entry.keywords.some((kw) => normalized.includes(kw)),
+  const copy = new Date(
+    Date.UTC(
+      baseDate.getUTCFullYear(),
+      baseDate.getUTCMonth(),
+      baseDate.getUTCDate() + Math.round(days),
+    ),
   )
+  return formatIsoDate(copy)
 }
 
-export interface EstimatedIndianExpiry {
-  expiryDate: string
-  shelfLifeDays: number
-  matchedLabel: string
-  category: string
-  quickTip: string
-  matchedFromDb: boolean
+export function getDaysUntilExpiry(expiryIso: string): number {
+  const match = expiryIso.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return 0
+  const targetUtcMs = Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+  )
+  const now = new Date()
+  const todayUtcMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  )
+  return Math.round((targetUtcMs - todayUtcMs) / 86_400_000)
+}
+
+export function matchIndianShelfLifeEntry(
+  itemName: string,
+): IndianShelfLifeEntry | undefined {
+  const clean = itemName.trim().toLowerCase()
+  if (!clean) return undefined
+
+  for (const entry of INDIAN_SHELF_LIFE_DB) {
+    if (entry.keywords.some((kw) => clean.includes(kw.toLowerCase()))) {
+      return entry
+    }
+  }
+  return undefined
 }
 
 export function estimateExpiryFromIndianDB(
-  name: string,
+  itemName: string,
   storage: StorageType,
-): EstimatedIndianExpiry {
-  const match = matchIndianShelfLifeEntry(name)
-  const shelfLifeDays = match
-    ? match.shelfLifeDays[storage]
-    : DEFAULT_FALLBACK_DAYS[storage]
+): IndianShelfLifeEstimate {
+  const matched = matchIndianShelfLifeEntry(itemName)
+  if (matched) {
+    const days = matched.shelfLifeDays[storage]
+    return {
+      matchedLabel: matched.matchedLabel,
+      category: matched.category,
+      shelfLifeDays: days,
+      expiryDate: addDaysToDate(new Date(), days),
+      estimatedValueInr: matched.estimatedValueInr,
+      weightKg: matched.defaultWeightKg,
+      quickTip: matched.quickTip,
+    }
+  }
+
+  const fallbackDays =
+    storage === 'freezer' ? 60 : storage === 'fridge' ? 5 : 30
+  const fallbackValue =
+    storage === 'freezer' ? 80 : storage === 'fridge' ? 45 : 60
 
   return {
-    expiryDate: addDaysToDate(new Date(), shelfLifeDays),
-    shelfLifeDays,
-    matchedLabel: match ? match.label : 'General Indian Staple',
-    category: match ? match.category : 'Pantry Staples',
-    quickTip: match
-      ? match.quickTip
-      : 'Store in an airtight container away from moisture and heat.',
-    matchedFromDb: Boolean(match),
+    matchedLabel: itemName.trim() || 'Pantry Item',
+    category: 'Others',
+    shelfLifeDays: fallbackDays,
+    expiryDate: addDaysToDate(new Date(), fallbackDays),
+    estimatedValueInr: fallbackValue,
+    weightKg: 0.5,
+    quickTip: 'Estimated from storage type; adjust if pack specifies otherwise.',
   }
 }

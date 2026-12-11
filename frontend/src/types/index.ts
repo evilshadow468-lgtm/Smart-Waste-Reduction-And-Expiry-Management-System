@@ -26,6 +26,7 @@ export const ITEM_CATEGORIES = [
   'Instant & Packaged',
   'Flours & Grains',
   'medicine',
+  'Others',
 ] as const
 
 export type ItemCategory = (typeof ITEM_CATEGORIES)[number] | (string & {})

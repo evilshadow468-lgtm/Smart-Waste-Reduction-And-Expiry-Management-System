@@ -3,6 +3,8 @@ from pydantic import BaseModel, Field
 
 StorageType = Literal["fridge", "pantry", "freezer"]
 AccountMode = Literal["household", "hostel", "bulk_canteen"]
+UserRole = Literal["user", "orphanage"]
+VerificationStatus = Literal["not_required", "pending", "verified", "rejected"]
 ExpirySource = Literal["ocr", "manual", "indian_db_fallback"]
 SupportedLanguage = Literal["en", "kn", "hi"]
 PostType = Literal["giveaway", "request"]
@@ -79,12 +81,18 @@ class CommunityPost(BaseModel):
     description: str
     quantityLabel: str
     postedBy: str
+    postedByRole: UserRole = "user"
+    postedByVerificationStatus: VerificationStatus = "not_required"
+    isPriorityOrphanage: bool = False
     contactNumber: str = ""
     location: str = ""
     expiresInLabel: str | None = None
     createdAt: str
     status: PostStatus = "open"
     claimedBy: str | None = None
+    claimedByUserId: str | None = None
+    claimedByRole: UserRole | None = None
+    claimedByOrphanageName: str | None = None
 
 
 class CreateCommunityPostInput(BaseModel):
@@ -127,6 +135,16 @@ class UserProfile(BaseModel):
     name: str
     householdName: str
     mode: AccountMode = "household"
+    role: UserRole = "user"
+    verificationStatus: VerificationStatus = "not_required"
+    phone: str | None = None
+    orphanageName: str | None = None
+    registrationNumber: str | None = None
+    contactPerson: str | None = None
+    address: str | None = None
+    city: str | None = None
+    proofDocumentUrl: str | None = None
+    proofDocumentName: str | None = None
     location: str
     language: SupportedLanguage = "en"
     members: list[SharedMember] = Field(default_factory=list)
@@ -138,6 +156,16 @@ class UserProfilePatch(BaseModel):
     name: str | None = None
     householdName: str | None = None
     mode: AccountMode | None = None
+    role: UserRole | None = None
+    verificationStatus: VerificationStatus | None = None
+    phone: str | None = None
+    orphanageName: str | None = None
+    registrationNumber: str | None = None
+    contactPerson: str | None = None
+    address: str | None = None
+    city: str | None = None
+    proofDocumentUrl: str | None = None
+    proofDocumentName: str | None = None
     location: str | None = None
     language: SupportedLanguage | None = None
     members: list[SharedMember] | None = None
@@ -151,13 +179,26 @@ class SignupInput(BaseModel):
     password: str
     phone: str
     mode: AccountMode = "household"
+    role: UserRole = "user"
     householdName: str | None = None
     location: str = "Bengaluru"
+    orphanageName: str | None = None
+    registrationNumber: str | None = None
+    contactPerson: str | None = None
+    address: str | None = None
+    city: str | None = None
+    proofDocumentUrl: str | None = None
+    proofDocumentName: str | None = None
 
 
 class LoginInput(BaseModel):
     email: str
     password: str
+    expectedRole: UserRole | None = None
+
+
+class VerifyOrphanageInput(BaseModel):
+    status: VerificationStatus
 
 
 class AuthUserResponse(BaseModel):
@@ -166,5 +207,14 @@ class AuthUserResponse(BaseModel):
     email: str
     phone: str = ""
     mode: AccountMode = "household"
+    role: UserRole = "user"
+    verificationStatus: VerificationStatus = "not_required"
+    orphanageName: str | None = None
+    registrationNumber: str | None = None
+    contactPerson: str | None = None
+    address: str | None = None
+    city: str | None = None
+    proofDocumentUrl: str | None = None
+    proofDocumentName: str | None = None
     householdName: str
     location: str

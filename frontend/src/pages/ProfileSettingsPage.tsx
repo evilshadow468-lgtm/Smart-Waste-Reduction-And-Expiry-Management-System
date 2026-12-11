@@ -3,7 +3,10 @@ import {
   Building2,
   Home,
   LogOut,
+  Moon,
   Plus,
+  ShieldCheck,
+  Sun,
   Trash2,
   User,
   Users,
@@ -11,7 +14,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { logoutUser } from '../api/authService'
+import { logoutUser, syncStoredUserFromProfile } from '../api/authService'
 import { getUserProfile, updateUserProfile } from '../api/pantryService'
 import type {
   AccountMode,
@@ -19,6 +22,7 @@ import type {
   SharedMember,
   UserProfile,
 } from '../types'
+import { applyTheme, getStoredTheme, type AppTheme } from '../utils/theme'
 
 const MODE_OPTIONS: {
   value: AccountMode
@@ -43,14 +47,25 @@ export function ProfileSettingsPage() {
   const { t } = useTranslation()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [newMemberName, setNewMemberName] = useState('')
+  const [theme, setTheme] = useState<AppTheme>(() => getStoredTheme())
 
   useEffect(() => {
-    void getUserProfile().then(setProfile)
+    void getUserProfile().then((loaded) => {
+      setProfile(loaded)
+      syncStoredUserFromProfile(loaded)
+    })
   }, [])
 
+  const handleThemeChange = (nextTheme: AppTheme) => {
+    setTheme(nextTheme)
+    applyTheme(nextTheme)
+  }
+
   const handleModeChange = async (mode: AccountMode) => {
+    if (profile?.role === 'orphanage') return
     const updated = await updateUserProfile({ mode })
     setProfile(updated)
+    syncStoredUserFromProfile(updated)
   }
 
   const handleAddMember = async (e: FormEvent) => {
@@ -104,6 +119,8 @@ export function ProfileSettingsPage() {
     )
   }
 
+  const isOrphanage = profile.role === 'orphanage'
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -125,13 +142,55 @@ export function ProfileSettingsPage() {
         </button>
       </div>
 
+      {/* Appearance (Light / Dark Mode) */}
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">
+          Appearance
+        </h3>
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => handleThemeChange('light')}
+            className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-semibold transition-colors ${
+              theme === 'light'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Sun className="h-4 w-4" />
+            <span>Light Mode</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleThemeChange('dark')}
+            className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-semibold transition-colors ${
+              theme === 'dark'
+                ? 'border-emerald-500 bg-emerald-950/60 text-emerald-300'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Moon className="h-4 w-4" />
+            <span>Dark Mode</span>
+          </button>
+        </div>
+      </section>
+
       {/* Name */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
           <User className="h-3.5 w-3.5" />
           <span>Name</span>
         </h3>
-        <p className="mt-2 text-sm font-bold text-stone-900">{profile.name}</p>
+        <p className="mt-2 text-sm font-bold text-stone-900">
+          {isOrphanage && profile.orphanageName
+            ? profile.orphanageName
+            : profile.name}
+        </p>
+        {isOrphanage && profile.registrationNumber && (
+          <p className="mt-0.5 text-xs text-stone-500">
+            Reg. No: {profile.registrationNumber}
+          </p>
+        )}
       </section>
 
       {/* Account Type */}
@@ -139,26 +198,45 @@ export function ProfileSettingsPage() {
         <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">
           Account Type
         </h3>
-        <div className="mt-2.5 grid grid-cols-3 gap-2">
-          {MODE_OPTIONS.map(({ value, label, icon: Icon }) => {
-            const active = profile.mode === value
-            return (
-              <button
-                key={value}
-                type="button"
-                onClick={() => void handleModeChange(value)}
-                className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-center text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                    : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{label}</span>
-              </button>
-            )
-          })}
-        </div>
+
+        {isOrphanage ? (
+          <div className="mt-2.5 flex items-center justify-between rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-3">
+            <div className="flex items-center gap-2.5">
+              <Building2 className="h-5 w-5 text-indigo-600" />
+              <div>
+                <p className="text-xs font-bold text-indigo-950">Orphanage</p>
+                <p className="text-[11px] text-indigo-700">
+                  Verified food-rescue recipient account
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+              <ShieldCheck className="h-3 w-3" />
+              <span>Fixed</span>
+            </span>
+          </div>
+        ) : (
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            {MODE_OPTIONS.map(({ value, label, icon: Icon }) => {
+              const active = profile.mode === value
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => void handleModeChange(value)}
+                  className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-center text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                      : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
       </section>
 
       {/* Members */}
@@ -215,7 +293,7 @@ export function ProfileSettingsPage() {
         </ul>
       </section>
 
-      {/* Expiry Alert Schedule (Kept Intact) */}
+      {/* Expiry Alert Schedule */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500">
           <Bell className="h-3.5 w-3.5" />
