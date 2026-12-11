@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   Barcode,
   Calendar,
   Camera,
@@ -24,7 +23,13 @@ import {
   addDaysToDate,
   estimateExpiryFromIndianDB,
 } from '../data/indianShelfLife'
-import type { ExpirySource, PantryItem, StorageType } from '../types'
+import {
+  ITEM_CATEGORIES,
+  isMedicineCategory,
+  type ExpirySource,
+  type MedicineStorageCondition,
+  type StorageType,
+} from '../types'
 
 function normalizeYear(rawYear: string): number {
   const n = Number(rawYear)
@@ -181,7 +186,7 @@ export function AddItemPage() {
 
   const [barcode, setBarcode] = useState('')
   const [name, setName] = useState('')
-  const [category, setCategory] = useState('Dairy')
+  const [category, setCategory] = useState<string>('Dairy')
   const [quantity, setQuantity] = useState(1)
   const [unit, setUnit] = useState('pack')
   const [storage, setStorage] = useState<StorageType>('fridge')
@@ -191,10 +196,15 @@ export function AddItemPage() {
   const [weightKg, setWeightKg] = useState(0.5)
   const [batchCode, setBatchCode] = useState('')
 
-  const [existingMatch, setExistingMatch] = useState<PantryItem | null>(null)
+  const [dosageOrStrength, setDosageOrStrength] = useState('')
+  const [storageCondition, setStorageCondition] =
+    useState<MedicineStorageCondition>('room_temp')
+
   const [statusBanner, setStatusBanner] = useState<string | null>(null)
   const [submitMessage, setSubmitMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const isMedicine = isMedicineCategory(category)
 
   const handleBarcodeLookup = async (codeToLookup: string) => {
     const cleanCode = codeToLookup.trim()
@@ -206,44 +216,6 @@ export function AddItemPage() {
 
     try {
       const result = await lookupBarcode(cleanCode)
-
-      if (result.existingItem) {
-        setExistingMatch(result.existingItem)
-        setName(result.existingItem.name)
-        setCategory(result.existingItem.category)
-        setUnit(result.existingItem.unit)
-        setStorage(result.existingItem.storage)
-        setQuantity(1)
-        setEstimatedValueInr(
-          result.catalogMatch?.estimatedValueInr ??
-            Math.max(
-              10,
-              Math.round(
-                result.existingItem.estimatedValueInr /
-                  Math.max(1, result.existingItem.quantity),
-              ),
-            ),
-        )
-        setWeightKg(
-          result.catalogMatch?.weightKg ??
-            Number(
-              Math.max(
-                0.1,
-                result.existingItem.weightKg /
-                  Math.max(1, result.existingItem.quantity),
-              ).toFixed(2),
-            ),
-        )
-        setExpiryDate(
-          result.estimatedExpiryDate ?? result.existingItem.expiryDate,
-        )
-        setExpirySource(
-          result.expirySource ?? result.existingItem.expirySource,
-        )
-        return
-      }
-
-      setExistingMatch(null)
 
       if (result.catalogMatch) {
         setName(result.catalogMatch.name)
@@ -284,7 +256,9 @@ export function AddItemPage() {
 
   const handleOcrDetected = (result: OcrExpiryResult) => {
     setShowOcrScanner(false)
-    const parsedFromMatch = extractExpiryDateFromOcrText(result.rawMatch ?? result.rawText ?? result.expiryDate)
+    const parsedFromMatch = extractExpiryDateFromOcrText(
+      result.rawMatch ?? result.rawText ?? result.expiryDate,
+    )
     const finalExpiry = parsedFromMatch || result.expiryDate
     setExpiryDate(finalExpiry)
     setExpirySource('ocr')
@@ -292,7 +266,7 @@ export function AddItemPage() {
       setBatchCode(result.batchCode)
     }
     setStatusBanner(
-      `OCR detected expiry date ${finalExpiry} (from "${result.rawMatch}")${
+      `OCR detected expiry date ${finalExpiry} (from "${result.rawMatch ?? finalExpiry}")${
         result.batchCode ? ` · Batch ${result.batchCode}` : ''
       }`,
     )
@@ -343,13 +317,17 @@ export function AddItemPage() {
     }
     setCategory(estimate.category)
     setExpiryDate(estimate.expiryDate)
+    setEstimatedValueInr(estimate.estimatedValueInr)
+    if (!isMedicineCategory(estimate.category)) {
+      setWeightKg(estimate.weightKg)
+    }
     setExpirySource('indian_db_fallback')
     setStatusBanner(
       `${t('addItem.indianDbApplied', {
         days: estimate.shelfLifeDays,
         storage: t(`dashboard.storage.${storage}`),
         label: estimate.matchedLabel,
-      })} — ${estimate.quickTip}`,
+      })} · Est. ₹${estimate.estimatedValueInr} — ${estimate.quickTip}`,
     )
   }
 
@@ -369,16 +347,18 @@ export function AddItemPage() {
         expiryDate,
         expirySource,
         estimatedValueInr: Number(estimatedValueInr) || 0,
-        weightKg: Number(weightKg) || 0.25,
-        batchCode: batchCode || undefined,
+        weightKg: isMedicine ? 0.1 : Number(weightKg) || 0.25,
+        batchCode: batchCode.trim() || undefined,
         addedBy: currentUser?.name || 'User',
+        ...(isMedicine
+          ? {
+              dosageOrStrength: dosageOrStrength.trim() || undefined,
+              storageCondition,
+            }
+          : {}),
       })
 
-      setSubmitMessage(
-        result.merged
-          ? t('addItem.mergedToast', { name: result.item.name })
-          : t('addItem.savedToast', { name: result.item.name }),
-      )
+      setSubmitMessage(t('addItem.savedToast', { name: result.item.name }))
 
       setTimeout(() => {
         void navigate('/')
@@ -447,28 +427,6 @@ export function AddItemPage() {
               ? 'Enhancing image contrast and reading expiry date...'
               : 'Looking up barcode in shelf & Open Food Facts...'}
           </span>
-        </div>
-      )}
-
-      {existingMatch && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <div>
-            <p className="font-bold">
-              {t('addItem.existingMatchTitle', {
-                qty: existingMatch.quantity,
-                unit: existingMatch.unit,
-              })}
-            </p>
-            <p className="mt-0.5">
-              {t('addItem.existingMatchDesc', {
-                name: existingMatch.name,
-                qty: existingMatch.quantity,
-                unit: existingMatch.unit,
-                storage: t(`dashboard.storage.${existingMatch.storage}`),
-              })}
-            </p>
-          </div>
         </div>
       )}
 
@@ -570,12 +528,27 @@ export function AddItemPage() {
             <label className="mb-1 block text-xs font-semibold text-stone-700">
               {t('addItem.fields.category')}
             </label>
-            <input
-              type="text"
+            <select
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => {
+                const nextCategory = e.target.value
+                setCategory(nextCategory)
+                if (isMedicineCategory(nextCategory) && storage === 'fridge') {
+                  setStorage('pantry')
+                }
+              }}
               className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
-            />
+            >
+              {ITEM_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'medicine' ? 'Medicine' : cat}
+                </option>
+              ))}
+              {!ITEM_CATEGORIES.includes(
+                category as (typeof ITEM_CATEGORIES)[number],
+              ) &&
+                category && <option value={category}>{category}</option>}
+            </select>
           </div>
         </div>
 
@@ -585,14 +558,16 @@ export function AddItemPage() {
               <Calendar className="h-3.5 w-3.5 text-stone-400" />
               <span>{t('addItem.fields.expiryDate')}</span>
             </label>
-            <button
-              type="button"
-              onClick={handleAutoIndianDb}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-200"
-            >
-              <DatabaseZap className="h-3 w-3" />
-              <span>{t('addItem.autoIndianDbBtn')}</span>
-            </button>
+            {!isMedicine && (
+              <button
+                type="button"
+                onClick={handleAutoIndianDb}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-200"
+              >
+                <DatabaseZap className="h-3 w-3" />
+                <span>{t('addItem.autoIndianDbBtn')}</span>
+              </button>
+            )}
           </div>
           <input
             type="date"
@@ -606,7 +581,9 @@ export function AddItemPage() {
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div
+          className={`grid gap-2 ${isMedicine ? 'grid-cols-2' : 'grid-cols-3'}`}
+        >
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-stone-700">
               {t('addItem.fields.valueInr')}
@@ -620,19 +597,21 @@ export function AddItemPage() {
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-stone-700">
-              {t('addItem.fields.weightKg')}
-            </label>
-            <input
-              type="number"
-              min={0.05}
-              step="0.05"
-              value={weightKg}
-              onChange={(e) => setWeightKg(Number(e.target.value))}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
-            />
-          </div>
+          {!isMedicine && (
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+                {t('addItem.fields.weightKg')}
+              </label>
+              <input
+                type="number"
+                min={0.05}
+                step="0.05"
+                value={weightKg}
+                onChange={(e) => setWeightKg(Number(e.target.value))}
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-sm text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+          )}
 
           <div>
             <label className="mb-1 block text-[11px] font-semibold text-stone-700">
@@ -648,52 +627,61 @@ export function AddItemPage() {
           </div>
         </div>
 
-        {category.toLowerCase() === 'medicine' && (
-  <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-    <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
-      Medicine Details &amp; Safety
-    </p>
-    <div className="grid grid-cols-2 gap-2">
-      <div>
-        <label className="mb-1 block text-[11px] font-semibold text-stone-700">
-          Dosage / Strength
-        </label>
-        <input
-          type="text"
-          name="medicineDosage"
-          placeholder="e.g., 500mg, 10ml"
-          className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
-        />
-      </div>
-      <div>
-        <label className="mb-1 block text-[11px] font-semibold text-stone-700">
-          Storage Condition
-        </label>
-        <input
-          type="text"
-          name="medicineStorage"
-          placeholder="e.g., Cool & dry, <25°C"
-          className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
-        />
-      </div>
-    </div>
-    <label className="flex items-center gap-2 text-xs text-stone-700">
-      <input
-        type="checkbox"
-        name="medicinePrescription"
-        className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-      />
-      <span>Requires prescription (Rx) — not eligible for community sharing</span>
-    </label>
-    {expiryDate && new Date(expiryDate) < new Date(new Date().toDateString()) && (
-      <p className="rounded-lg bg-red-100 px-2.5 py-1.5 text-[11px] font-semibold text-red-800">
-        Warning: This medicine is past its expiry date. Dispose of safely and do not consume or share.
-      </p>
-    )}
-  </div>
-)}
+        {isMedicine && (
+          <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+              Medicine Details &amp; Safety
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+                  Dosage / Strength
+                </label>
+                <input
+                  type="text"
+                  name="medicineDosage"
+                  value={dosageOrStrength}
+                  onChange={(e) => setDosageOrStrength(e.target.value)}
+                  placeholder="e.g., 500mg, 10ml"
+                  className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+                  Storage Condition
+                </label>
+                <select
+                  name="medicineStorage"
+                  value={storageCondition}
+                  onChange={(e) =>
+                    setStorageCondition(
+                      e.target.value as MedicineStorageCondition,
+                    )
+                  }
+                  className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
+                >
+                  <option value="room_temp">Room Temp (&lt;25°C)</option>
+                  <option value="refrigerated">Refrigerated</option>
+                </select>
+              </div>
+            </div>
 
-{submitMessage && (
+            <p className="rounded-lg bg-amber-100/80 px-2.5 py-1.5 text-[11px] font-medium text-amber-950">
+              Note: Requires prescription (Rx) — not eligible for community
+              sharing.
+            </p>
+
+            {expiryDate &&
+              new Date(expiryDate) < new Date(new Date().toDateString()) && (
+                <p className="rounded-lg bg-red-100 px-2.5 py-1.5 text-[11px] font-semibold text-red-800">
+                  Warning: This medicine is past its expiry date. Dispose of
+                  safely and do not consume or share.
+                </p>
+              )}
+          </div>
+        )}
+
+        {submitMessage && (
           <div className="rounded-xl bg-emerald-600 px-3 py-2 text-center text-xs font-semibold text-white">
             {submitMessage}
           </div>

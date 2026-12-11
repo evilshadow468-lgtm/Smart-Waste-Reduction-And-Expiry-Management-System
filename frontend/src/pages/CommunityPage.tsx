@@ -8,7 +8,7 @@ import {
   Share2,
   User,
 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 import { getStoredUser } from '../api/authService'
@@ -26,10 +26,20 @@ interface SharePrefillState {
   prefillDescription?: string
 }
 
+type PostTypeFilter = 'all' | 'giveaway' | 'request'
+
+function parsePostTimestampMs(rawTimestamp: string): number {
+  if (!rawTimestamp) return 0
+  const normalized = rawTimestamp.endsWith(' UTC')
+    ? rawTimestamp.replace(' ', 'T').replace(' UTC', 'Z')
+    : rawTimestamp
+  const ms = new Date(normalized).getTime()
+  return Number.isNaN(ms) ? 0 : ms
+}
+
 function formatPostTimestampIST(rawTimestamp: string): string {
   if (!rawTimestamp) return ''
 
-  // Handle ISO strings as well as legacy "YYYY-MM-DD HH:MM UTC" strings
   const normalized = rawTimestamp.endsWith(' UTC')
     ? rawTimestamp.replace(' ', 'T').replace(' UTC', 'Z')
     : rawTimestamp
@@ -68,6 +78,7 @@ export function CommunityPage() {
   const isOrphanage = currentUser?.role === 'orphanage'
 
   const [posts, setPosts] = useState<CommunityPost[]>([])
+  const [typeFilter, setTypeFilter] = useState<PostTypeFilter>('all')
   const [showComposer, setShowComposer] = useState(false)
   const [sourceItemId, setSourceItemId] = useState<string | undefined>(undefined)
   const [title, setTitle] = useState('')
@@ -95,6 +106,33 @@ export function CommunityPage() {
       }
     }
   }, [location.state])
+
+  const giveawayCount = useMemo(
+    () => posts.filter((p) => p.type === 'giveaway').length,
+    [posts],
+  )
+
+  const requestCount = useMemo(
+    () => posts.filter((p) => p.type === 'request').length,
+    [posts],
+  )
+
+  const visiblePosts = useMemo(() => {
+    const filtered =
+      typeFilter === 'all'
+        ? posts
+        : posts.filter((post) => post.type === typeFilter)
+
+    // Priority: open (uncompleted) posts first, then completed; latest first within each group
+    return [...filtered].sort((a, b) => {
+      const aOpen = a.status === 'open' ? 0 : 1
+      const bOpen = b.status === 'open' ? 0 : 1
+      if (aOpen !== bOpen) return aOpen - bOpen
+      return (
+        parsePostTimestampMs(b.createdAt) - parsePostTimestampMs(a.createdAt)
+      )
+    })
+  }, [posts, typeFilter])
 
   const handleAction = async (postId: string) => {
     setActionError(null)
@@ -178,6 +216,43 @@ export function CommunityPage() {
         </button>
       </div>
 
+      {/* Filter Pills: All / Giveaways / Requests */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <button
+          type="button"
+          onClick={() => setTypeFilter('all')}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            typeFilter === 'all'
+              ? 'bg-stone-900 text-white'
+              : 'border border-stone-200 bg-white text-stone-700 hover:bg-stone-100'
+          }`}
+        >
+          All ({posts.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTypeFilter('giveaway')}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            typeFilter === 'giveaway'
+              ? 'bg-emerald-600 text-white'
+              : 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+          }`}
+        >
+          {t('community.giveaway')} ({giveawayCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTypeFilter('request')}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            typeFilter === 'request'
+              ? 'bg-sky-600 text-white'
+              : 'border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+          }`}
+        >
+          {t('community.request')} ({requestCount})
+        </button>
+      </div>
+
       {actionError && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
           {actionError}
@@ -257,9 +332,12 @@ export function CommunityPage() {
       )}
 
       <section className="space-y-3">
-        {posts.map((post) => {
+        {visiblePosts.map((post) => {
           const isGiveaway = post.type === 'giveaway'
           const isDone = post.status !== 'open'
+          const isOwnPost = Boolean(
+            currentUser?.id && post.userId && post.userId === currentUser.id,
+          )
           const contactDisplay = post.contactNumber || post.location
           const timeDisplay = formatPostTimestampIST(post.createdAt)
 
@@ -327,6 +405,13 @@ export function CommunityPage() {
                         : t('community.fulfilled', {
                             name: post.claimedBy ?? 'Member',
                           })}
+                    </span>
+                  </div>
+                ) : isOwnPost ? (
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 py-2 text-xs font-semibold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>
+                      {isGiveaway ? 'Shared by you' : 'Requested by you'}
                     </span>
                   </div>
                 ) : isGiveaway ? (

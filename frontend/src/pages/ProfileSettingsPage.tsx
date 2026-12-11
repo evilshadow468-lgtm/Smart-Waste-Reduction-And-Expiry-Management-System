@@ -3,8 +3,10 @@ import {
   Building2,
   Home,
   LogOut,
+  Moon,
   Plus,
   ShieldCheck,
+  Sun,
   Trash2,
   User,
   Users,
@@ -20,6 +22,7 @@ import type {
   SharedMember,
   UserProfile,
 } from '../types'
+import { applyTheme, getStoredTheme, type AppTheme } from '../utils/theme'
 
 const MODE_OPTIONS: {
   value: AccountMode
@@ -44,6 +47,7 @@ export function ProfileSettingsPage() {
   const { t } = useTranslation()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [newMemberName, setNewMemberName] = useState('')
+  const [theme, setTheme] = useState<AppTheme>(() => getStoredTheme())
 
   useEffect(() => {
     void getUserProfile().then((loaded) => {
@@ -51,6 +55,11 @@ export function ProfileSettingsPage() {
       syncStoredUserFromProfile(loaded)
     })
   }, [])
+
+  const handleThemeChange = (nextTheme: AppTheme) => {
+    setTheme(nextTheme)
+    applyTheme(nextTheme)
+  }
 
   const handleModeChange = async (mode: AccountMode) => {
     if (profile?.role === 'orphanage') return
@@ -132,6 +141,39 @@ export function ProfileSettingsPage() {
           <span>Logout</span>
         </button>
       </div>
+
+      {/* Appearance (Light / Dark Mode) */}
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">
+          Appearance
+        </h3>
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => handleThemeChange('light')}
+            className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-semibold transition-colors ${
+              theme === 'light'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Sun className="h-4 w-4" />
+            <span>Light Mode</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleThemeChange('dark')}
+            className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-semibold transition-colors ${
+              theme === 'dark'
+                ? 'border-emerald-500 bg-emerald-950/60 text-emerald-300'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <Moon className="h-4 w-4" />
+            <span>Dark Mode</span>
+          </button>
+        </div>
+      </section>
 
       {/* Name */}
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
