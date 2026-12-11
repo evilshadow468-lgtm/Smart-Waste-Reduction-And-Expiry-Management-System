@@ -1,173 +1,304 @@
-import { useEffect, useRef, useState } from "react";
-import { Html5Qrcode } from "html5-qrcode";
+import { Barcode, Crosshair, X } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react'
 
 interface CameraBarcodeScannerProps {
-  onScanSuccess: (barcode: string) => void;
-  onClose: () => void;
-  elementId?: string;
+  onScanSuccess: (barcode: string) => void
+  onClose: () => void
+}
+
+interface FocusReticle {
+  xPx: number
+  yPx: number
+  status: 'focusing' | 'locked' | 'unsupported'
+}
+
+interface BarcodeDetectorLike {
+  detect: (
+    source: ImageBitmapSource,
+  ) => Promise<Array<{ rawValue?: string }>>
+}
+
+interface BarcodeDetectorConstructorLike {
+  new (options?: { formats?: string[] }): BarcodeDetectorLike
 }
 
 export function CameraBarcodeScanner({
   onScanSuccess,
   onClose,
-  elementId = "barcode-reader-box",
 }: CameraBarcodeScannerProps) {
-  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isStarting, setIsStarting] = useState<boolean>(true);
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const scanFrameRef = useRef<number | null>(null)
+  const detectedRef = useRef(false)
 
-  const scannerRef = useRef<Html5Qrcode | null>(null);
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
-  const detectedRef = useRef<boolean>(false);
-  const onScanSuccessRef = useRef(onScanSuccess);
+  const [error, setError] = useState<string | null>(null)
+  const [statusText, setStatusText] = useState(
+    'Tap the barcode to focus and hold steady inside the frame.',
+  )
+  const [manualCode, setManualCode] = useState('')
+  const [reticle, setReticle] = useState<FocusReticle | null>(null)
 
-  useEffect(() => {
-    onScanSuccessRef.current = onScanSuccess;
-  }, [onScanSuccess]);
+  const stopScanner = useCallback(() => {
+    if (scanFrameRef.current !== null) {
+      cancelAnimationFrame(scanFrameRef.current)
+      scanFrameRef.current = null
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+  }, [])
 
-  const enqueue = (task: () => Promise<void>) => {
-    const next = queueRef.current.then(task, task);
-    queueRef.current = next.catch(() => {});
-    return next;
-  };
+  const finishWithCode = useCallback(
+    (code: string) => {
+      const cleaned = code.trim()
+      if (!cleaned || detectedRef.current) return
+      detectedRef.current = true
+      stopScanner()
+      onScanSuccess(cleaned)
+    },
+    [onScanSuccess, stopScanner],
+  )
 
-  useEffect(() => {
-    let active = true;
-    detectedRef.current = false;
-    setErrorMessage(null);
-    setIsStarting(true);
+  const startScanner = useCallback(async () => {
+    setError(null)
+    detectedRef.current = false
+    stopScanner()
 
-    const scanner = new Html5Qrcode(elementId, { verbose: false });
-    scannerRef.current = scanner;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Camera is not supported in this browser. Enter barcode below.')
+      return
+    }
 
-    enqueue(async () => {
-      if (!active) return;
-      try {
-        await scanner.start(
-          { facingMode },
-          {
-            fps: 10,
-            qrbox: { width: 260, height: 140 },
-          },
-          (decodedText) => {
-            if (!active || detectedRef.current) return;
-            const cleaned = decodedText.trim();
-            if (cleaned) {
-              detectedRef.current = true;
-              onScanSuccessRef.current(cleaned);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      })
+      streamRef.current = stream
+
+      const video = videoRef.current
+      if (!video) return
+      video.srcObject = stream
+      await video.play().catch(() => {})
+
+      const DetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: BarcodeDetectorConstructorLike
+        }
+      ).BarcodeDetector
+
+      if (!DetectorCtor) {
+        setStatusText(
+          'Tap to focus on the barcode, or enter/paste the barcode number below.',
+        )
+        return
+      }
+
+      const detector = new DetectorCtor({
+        formats: [
+          'ean_13',
+          'ean_8',
+          'upc_a',
+          'upc_e',
+          'code_128',
+          'code_39',
+          'itf',
+        ],
+      })
+
+      const tick = async () => {
+        if (detectedRef.current || !videoRef.current) return
+        if (videoRef.current.readyState >= 2) {
+          try {
+            const barcodes = await detector.detect(videoRef.current)
+            const hit = barcodes.find((b) => Boolean(b.rawValue?.trim()))
+            if (hit?.rawValue) {
+              finishWithCode(hit.rawValue)
+              return
             }
-          },
-          () => {}
-        );
-      } catch (err) {
-        if (active) {
-          setErrorMessage(
-            err instanceof Error
-              ? err.message
-              : "Unable to start camera. Check browser camera permissions."
-          );
+          } catch {
+            // Keep scanning on transient frame errors
+          }
         }
-      } finally {
-        if (active) {
-          setIsStarting(false);
-        }
+        scanFrameRef.current = requestAnimationFrame(() => {
+          void tick()
+        })
       }
-    });
 
+      scanFrameRef.current = requestAnimationFrame(() => {
+        void tick()
+      })
+    } catch {
+      setError(
+        'Could not access rear camera. Check camera permissions or enter barcode below.',
+      )
+    }
+  }, [finishWithCode, stopScanner])
+
+  useEffect(() => {
+    void startScanner()
     return () => {
-      active = false;
-      void enqueue(async () => {
-        try {
-          if (scanner.isScanning) {
-            await scanner.stop();
-          }
-        } catch {
-          // Ignore stop errors if already stopped or not started
-        }
-        try {
-          await scanner.clear();
-        } catch {
-          // Ignore clear errors during unmount
-        }
-        if (scannerRef.current === scanner) {
-          scannerRef.current = null;
-        }
-      });
-    };
-  }, [elementId, facingMode]);
+      stopScanner()
+    }
+  }, [startScanner, stopScanner])
 
-  const handleSwitchCamera = () => {
-    if (isStarting) return;
-    setFacingMode((prev) => (prev === "environment" ? "user" : "environment"));
-  };
+  const handleTapToFocus = async (e: MouseEvent<HTMLVideoElement>) => {
+    const video = videoRef.current
+    if (!video) return
 
-  const handleClose = () => {
-    void enqueue(async () => {
-      const scanner = scannerRef.current;
-      if (scanner) {
-        try {
-          if (scanner.isScanning) {
-            await scanner.stop();
-          }
-        } catch {
-          // Ignore
-        }
-        try {
-          await scanner.clear();
-        } catch {
-          // Ignore
-        }
+    const rect = video.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+
+    const xPx = e.clientX - rect.left
+    const yPx = e.clientY - rect.top
+    const nx = Math.min(1, Math.max(0, xPx / rect.width))
+    const ny = Math.min(1, Math.max(0, yPx / rect.height))
+
+    setReticle({ xPx, yPx, status: 'focusing' })
+
+    const track = streamRef.current?.getVideoTracks()?.[0]
+    if (!track) {
+      setReticle({ xPx, yPx, status: 'unsupported' })
+      return
+    }
+
+    try {
+      const caps = (track.getCapabilities?.() ?? {}) as Record<string, unknown>
+      const focusModes = Array.isArray(caps.focusMode)
+        ? (caps.focusMode as string[])
+        : []
+
+      const advancedConstraint: Record<string, unknown> = {}
+      if (focusModes.includes('manual')) {
+        advancedConstraint.focusMode = 'manual'
+      } else if (focusModes.includes('single-shot')) {
+        advancedConstraint.focusMode = 'single-shot'
+      } else if (focusModes.includes('continuous')) {
+        advancedConstraint.focusMode = 'continuous'
       }
-      onClose();
-    });
-  };
+
+      if ('pointsOfInterest' in caps) {
+        advancedConstraint.pointsOfInterest = [{ x: nx, y: ny }]
+      }
+
+      if (Object.keys(advancedConstraint).length > 0) {
+        await track.applyConstraints({
+          advanced: [advancedConstraint as MediaTrackConstraintSet],
+        })
+        setReticle({ xPx, yPx, status: 'locked' })
+        setStatusText('Focus adjusted to tapped barcode.')
+      } else {
+        setReticle({ xPx, yPx, status: 'unsupported' })
+        setStatusText(
+          'Browser manages focus automatically; hold ~10–15 cm away from barcode.',
+        )
+      }
+    } catch {
+      setReticle({ xPx, yPx, status: 'unsupported' })
+    }
+
+    window.setTimeout(() => {
+      setReticle(null)
+    }, 1200)
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-4 text-slate-900 shadow-xl">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold">Scan Product Barcode</h2>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
+      <div className="w-full max-w-md space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xl">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSwitchCamera}
-              disabled={isStarting}
-              className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium hover:bg-slate-100 disabled:opacity-50"
-            >
-              Switch
-            </button>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
-            >
-              Close
-            </button>
+            <Barcode className="h-4 w-4 text-emerald-600" />
+            <h3 className="text-sm font-bold text-stone-900">
+              Scan Barcode (Camera)
+            </h3>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              stopScanner()
+              onClose()
+            }}
+            className="rounded-lg p-1 text-stone-500 hover:bg-stone-100"
+            aria-label="Close barcode scanner"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
-        <div
-          id={elementId}
-          className="min-h-[240px] w-full overflow-hidden rounded-xl bg-black"
-        />
+        <div className="relative overflow-hidden rounded-xl border border-stone-200 bg-stone-950">
+          {error ? (
+            <div className="flex h-52 items-center justify-center p-4 text-center text-xs text-rose-200">
+              {error}
+            </div>
+          ) : (
+            <div className="relative">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                onClick={(e) => void handleTapToFocus(e)}
+                className="h-56 w-full cursor-crosshair object-cover"
+              />
+              {reticle && (
+                <div
+                  style={{ left: reticle.xPx, top: reticle.yPx }}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                >
+                  <div
+                    className={`flex h-12 w-12 items-center justify-center rounded-full border-2 transition-transform ${
+                      reticle.status === 'locked'
+                        ? 'scale-95 border-emerald-400 bg-emerald-400/15'
+                        : 'border-amber-300 bg-amber-300/15'
+                    }`}
+                  >
+                    <Crosshair className="h-4 w-4 text-white" />
+                  </div>
+                </div>
+              )}
+              <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white">
+                Tap barcode to focus
+              </div>
+            </div>
+          )}
+        </div>
 
-        {isStarting && !errorMessage && (
-          <p className="mt-2 text-xs text-slate-500">Starting camera...</p>
-        )}
+        <p className="text-xs font-medium text-stone-600">{statusText}</p>
 
-        {errorMessage && (
-          <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-            <p className="font-medium">{errorMessage}</p>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="mt-2 rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-700"
-            >
-              Close &amp; Enter Manually
-            </button>
-          </div>
-        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            finishWithCode(manualCode)
+          }}
+          className="flex gap-2"
+        >
+          <input
+            type="text"
+            inputMode="numeric"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="Or enter barcode manually (e.g., 8901725111014)"
+            className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+          />
+          <button
+            type="submit"
+            disabled={!manualCode.trim()}
+            className="shrink-0 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            Use
+          </button>
+        </form>
       </div>
     </div>
-  );
+  )
 }

@@ -1,9 +1,11 @@
 import {
+  Building2,
   CheckCircle2,
   Gift,
   HandHeart,
   Phone,
   Plus,
+  Share2,
   User,
 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -24,10 +26,47 @@ interface SharePrefillState {
   prefillDescription?: string
 }
 
+function formatPostTimestampIST(rawTimestamp: string): string {
+  if (!rawTimestamp) return ''
+
+  // Handle ISO strings as well as legacy "YYYY-MM-DD HH:MM UTC" strings
+  const normalized = rawTimestamp.endsWith(' UTC')
+    ? rawTimestamp.replace(' ', 'T').replace(' UTC', 'Z')
+    : rawTimestamp
+
+  const parsed = new Date(normalized)
+  if (Number.isNaN(parsed.getTime())) {
+    return rawTimestamp
+  }
+
+  const diffMs = Date.now() - parsed.getTime()
+  const diffMins = Math.floor(diffMs / 60000)
+
+  if (diffMs >= 0 && diffMins < 1) {
+    return 'Just now'
+  }
+  if (diffMs >= 0 && diffMins < 60) {
+    return `${diffMins} min${diffMins === 1 ? '' : 's'} ago`
+  }
+
+  const formatted = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(parsed)
+
+  return `${formatted} IST`
+}
+
 export function CommunityPage() {
   const { t } = useTranslation()
   const location = useLocation()
   const currentUser = getStoredUser()
+  const isOrphanage = currentUser?.role === 'orphanage'
+
   const [posts, setPosts] = useState<CommunityPost[]>([])
   const [showComposer, setShowComposer] = useState(false)
   const [sourceItemId, setSourceItemId] = useState<string | undefined>(undefined)
@@ -35,6 +74,7 @@ export function CommunityPage() {
   const [description, setDescription] = useState('')
   const [quantityLabel, setQuantityLabel] = useState('500g')
   const [postType, setPostType] = useState<'giveaway' | 'request'>('giveaway')
+  const [actionError, setActionError] = useState<string | null>(null)
 
   useEffect(() => {
     void getCommunityPosts().then(setPosts)
@@ -57,10 +97,20 @@ export function CommunityPage() {
   }, [location.state])
 
   const handleAction = async (postId: string) => {
-    const actor = currentUser?.name || 'Member'
-    const updated = await actOnCommunityPost(postId, actor)
-    if (updated) {
-      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)))
+    setActionError(null)
+    const actor =
+      (isOrphanage ? currentUser?.orphanageName : currentUser?.name) ||
+      currentUser?.name ||
+      'Member'
+    try {
+      const updated = await actOnCommunityPost(postId, actor)
+      if (updated) {
+        setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)))
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to complete action.',
+      )
     }
   }
 
@@ -68,19 +118,23 @@ export function CommunityPage() {
     e.preventDefault()
     if (!title.trim()) return
 
+    const effectiveType: 'giveaway' | 'request' = isOrphanage
+      ? postType
+      : 'giveaway'
     const posterName = currentUser?.name || 'Member'
     const contact = currentUser?.phone || 'No contact provided'
 
     const created = await createCommunityPost({
       sourceItemId,
-      type: postType,
+      type: effectiveType,
       title: title.trim(),
       description: description.trim() || 'Available for quick pickup.',
       quantityLabel: quantityLabel.trim() || '1 portion',
       postedBy: posterName,
       contactNumber: contact,
       location: contact,
-      expiresInLabel: postType === 'giveaway' ? 'Best within 24h' : undefined,
+      expiresInLabel:
+        effectiveType === 'giveaway' ? 'Best within 24h' : undefined,
     })
 
     setPosts((prev) => [created, ...prev])
@@ -105,14 +159,30 @@ export function CommunityPage() {
           type="button"
           onClick={() => {
             setSourceItemId(undefined)
+            setPostType('giveaway')
             setShowComposer((prev) => !prev)
           }}
           className="flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
         >
-          <Plus className="h-3.5 w-3.5" />
-          <span>Post</span>
+          {isOrphanage ? (
+            <>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Post</span>
+            </>
+          ) : (
+            <>
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share</span>
+            </>
+          )}
         </button>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          {actionError}
+        </div>
+      )}
 
       {showComposer && (
         <form
@@ -121,32 +191,34 @@ export function CommunityPage() {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-stone-800">
-              {t('community.newPostTitle')}
+              {isOrphanage ? t('community.newPostTitle') : 'Share Surplus Food'}
             </span>
-            <div className="flex rounded-lg bg-stone-100 p-0.5 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setPostType('giveaway')}
-                className={`rounded-md px-2 py-1 ${
-                  postType === 'giveaway'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-stone-600'
-                }`}
-              >
-                {t('community.giveaway')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPostType('request')}
-                className={`rounded-md px-2 py-1 ${
-                  postType === 'request'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-stone-600'
-                }`}
-              >
-                {t('community.request')}
-              </button>
-            </div>
+            {isOrphanage && (
+              <div className="flex rounded-lg bg-stone-100 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setPostType('giveaway')}
+                  className={`rounded-md px-2 py-1 ${
+                    postType === 'giveaway'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-stone-600'
+                  }`}
+                >
+                  {t('community.giveaway')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPostType('request')}
+                  className={`rounded-md px-2 py-1 ${
+                    postType === 'request'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-stone-600'
+                  }`}
+                >
+                  {t('community.request')}
+                </button>
+              </div>
+            )}
           </div>
 
           <input
@@ -179,7 +251,7 @@ export function CommunityPage() {
             type="submit"
             className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
           >
-            {t('community.postBtn')}
+            {isOrphanage ? t('community.postBtn') : 'Share Food'}
           </button>
         </form>
       )}
@@ -189,6 +261,7 @@ export function CommunityPage() {
           const isGiveaway = post.type === 'giveaway'
           const isDone = post.status !== 'open'
           const contactDisplay = post.contactNumber || post.location
+          const timeDisplay = formatPostTimestampIST(post.createdAt)
 
           return (
             <article
@@ -212,7 +285,7 @@ export function CommunityPage() {
                 </span>
 
                 <span className="text-[11px] font-medium text-stone-400">
-                  {post.createdAt}
+                  {timeDisplay}
                 </span>
               </div>
 
@@ -249,26 +322,35 @@ export function CommunityPage() {
                     <span>
                       {post.status === 'claimed'
                         ? t('community.claimed', {
-                            name: post.claimedBy ?? 'Member',
+                            name: post.claimedBy ?? 'Orphanage',
                           })
                         : t('community.fulfilled', {
                             name: post.claimedBy ?? 'Member',
                           })}
                     </span>
                   </div>
+                ) : isGiveaway ? (
+                  isOrphanage ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleAction(post.id)}
+                      className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700"
+                    >
+                      {t('community.claimBtn')}
+                    </button>
+                  ) : (
+                    <div className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 py-2 text-xs font-semibold text-indigo-800">
+                      <Building2 className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>Available for Orphanages to Claim</span>
+                    </div>
+                  )
                 ) : (
                   <button
                     type="button"
                     onClick={() => void handleAction(post.id)}
-                    className={`w-full rounded-xl py-2 text-xs font-bold text-white transition-colors ${
-                      isGiveaway
-                        ? 'bg-emerald-600 hover:bg-emerald-700'
-                        : 'bg-sky-600 hover:bg-sky-700'
-                    }`}
+                    className="w-full rounded-xl bg-sky-600 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-700"
                   >
-                    {isGiveaway
-                      ? t('community.claimBtn')
-                      : t('community.fulfillBtn')}
+                    {t('community.fulfillBtn')}
                   </button>
                 )}
               </div>

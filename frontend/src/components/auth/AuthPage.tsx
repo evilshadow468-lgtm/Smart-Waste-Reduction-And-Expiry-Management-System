@@ -1,4 +1,10 @@
-import { Building2, FileCheck2, ShieldCheck, User } from 'lucide-react'
+import {
+  Building2,
+  CheckCircle2,
+  FileCheck2,
+  ShieldCheck,
+  User,
+} from 'lucide-react'
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { loginUser, signupUser } from '../../api/authService'
 import type { AccountMode, AuthUser, UserRole } from '../../types'
@@ -24,6 +30,9 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [city, setCity] = useState('')
   const [proofDocumentUrl, setProofDocumentUrl] = useState('')
   const [proofDocumentName, setProofDocumentName] = useState('')
+  const [proofDocumentSizeKb, setProofDocumentSizeKb] = useState<number | null>(
+    null,
+  )
 
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -32,7 +41,10 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
     const file = e.target.files?.[0]
     if (!file) return
 
+    setError(null)
     setProofDocumentName(file.name)
+    setProofDocumentSizeKb(Math.max(1, Math.round(file.size / 1024)))
+
     if (file.size <= 350 * 1024) {
       const reader = new FileReader()
       reader.onload = () => {
@@ -314,11 +326,21 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                     <label className="mb-1 block text-[11px] font-semibold text-stone-700">
                       Registration Certificate / Proof Document *
                     </label>
-                    <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-indigo-300 bg-white px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-50">
-                      <FileCheck2 className="h-4 w-4 text-indigo-600" />
+                    <label
+                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 py-2 text-xs font-semibold transition-colors ${
+                        proofDocumentName
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                          : 'border-indigo-300 bg-white text-indigo-800 hover:bg-indigo-50'
+                      }`}
+                    >
+                      <FileCheck2
+                        className={`h-4 w-4 ${
+                          proofDocumentName ? 'text-emerald-600' : 'text-indigo-600'
+                        }`}
+                      />
                       <span>
                         {proofDocumentName
-                          ? `Uploaded: ${proofDocumentName}`
+                          ? `Replace file (${proofDocumentName})`
                           : 'Upload Certificate (PDF / Image)'}
                       </span>
                       <input
@@ -328,6 +350,30 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                         className="hidden"
                       />
                     </label>
+
+                    {proofDocumentName && (
+                      <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          <span className="truncate">
+                            Document uploaded: {proofDocumentName}
+                            {proofDocumentSizeKb ? ` (${proofDocumentSizeKb} KB)` : ''}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProofDocumentName('')
+                            setProofDocumentUrl('')
+                            setProofDocumentSizeKb(null)
+                          }}
+                          className="shrink-0 text-[10px] font-bold text-emerald-700 underline hover:text-emerald-950"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+
                     <input
                       type="url"
                       value={

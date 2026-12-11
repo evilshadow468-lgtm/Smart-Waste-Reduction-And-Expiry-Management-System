@@ -284,7 +284,7 @@ export function AddItemPage() {
 
   const handleOcrDetected = (result: OcrExpiryResult) => {
     setShowOcrScanner(false)
-    const parsedFromMatch = extractExpiryDateFromOcrText(result.rawMatch)
+    const parsedFromMatch = extractExpiryDateFromOcrText(result.rawMatch ?? result.rawText ?? result.expiryDate)
     const finalExpiry = parsedFromMatch || result.expiryDate
     setExpiryDate(finalExpiry)
     setExpirySource('ocr')

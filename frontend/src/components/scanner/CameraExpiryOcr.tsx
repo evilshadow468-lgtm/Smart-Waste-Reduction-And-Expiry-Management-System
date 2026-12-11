@@ -1,22 +1,27 @@
 import {
-  AlertTriangle,
   Camera,
-  CheckCircle2,
-  ImagePlus,
-  Loader2,
-  Video,
+  Check,
+  Crosshair,
+  RotateCcw,
+  ScanLine,
+  Upload,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type MouseEvent,
+} from 'react'
 import { createWorker } from 'tesseract.js'
-import { formatIsoDate } from '../../data/indianShelfLife'
 
 export interface OcrExpiryResult {
-  expiryDate: string
-  rawMatch: string
+  expiryDate: string // YYYY-MM-DD
   batchCode?: string
   rawText: string
-  confidence: number
+  rawMatch?: string
 }
 
 interface CameraExpiryOcrProps {
@@ -24,410 +29,274 @@ interface CameraExpiryOcrProps {
   onClose: () => void
 }
 
-const MONTH_MAP: Record<string, number> = {
-  jan: 0,
-  january: 0,
-  feb: 1,
-  february: 1,
-  mar: 2,
-  march: 2,
-  apr: 3,
-  april: 3,
-  may: 4,
-  jun: 5,
-  june: 5,
-  jul: 6,
-  july: 6,
-  aug: 7,
-  august: 7,
-  sep: 8,
-  sept: 8,
-  september: 8,
-  oct: 9,
-  october: 9,
-  nov: 10,
-  november: 10,
-  dec: 11,
-  december: 11,
+interface FocusReticle {
+  xPx: number
+  yPx: number
+  status: 'focusing' | 'locked' | 'unsupported'
 }
 
-function normalizeYear(rawYear: string): number {
+const MONTH_MAP: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(year, month, 0).getDate()
+}
+
+function normalizeYear(rawYear: string): number | null {
   const num = Number(rawYear)
+  if (Number.isNaN(num)) return null
   if (rawYear.length === 2) {
     return num >= 70 ? 1900 + num : 2000 + num
   }
-  return num
-}
-
-function buildValidIsoDate(
-  year: number,
-  monthIndex: number,
-  day: number,
-): string | null {
-  if (year < 2020 || year > 2040) return null
-  if (monthIndex < 0 || monthIndex > 11) return null
-  if (day < 1 || day > 31) return null
-
-  const candidate = new Date(year, monthIndex, day)
-  if (
-    candidate.getFullYear() !== year ||
-    candidate.getMonth() !== monthIndex ||
-    candidate.getDate() !== day
-  ) {
-    return null
+  if (rawYear.length === 4 && num >= 2020 && num <= 2040) {
+    return num
   }
-  return formatIsoDate(candidate)
+  return null
 }
 
-function lastDayOfMonthIso(year: number, monthIndex: number): string | null {
-  if (year < 2020 || year > 2040 || monthIndex < 0 || monthIndex > 11) {
-    return null
-  }
-  const lastDay = new Date(year, monthIndex + 1, 0)
-  return formatIsoDate(lastDay)
+function isValidDateParts(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12) return false
+  const maxDay = daysInMonth(year, month)
+  return day >= 1 && day <= maxDay
 }
 
-function cleanOcrNumericConfusions(text: string): string {
-  return text
+function toIsoDate(year: number, month: number, day: number): string | null {
+  if (!isValidDateParts(year, month, day)) return null
+  return `${year}-${pad2(month)}-${pad2(day)}`
+}
+
+/**
+ * Normalizes common OCR confusions inside date-like tokens while keeping
+ * letters intact for month names and EXP/BB/USE-BY keywords.
+ */
+function cleanOcrTextForDates(raw: string): string {
+  return raw
     .toUpperCase()
     .replace(/[|]/g, '/')
-    .replace(/(?<=\d)[O](?=\d)/g, '0')
-    .replace(/(?<=\d)[IL](?=\d)/g, '1')
-    .replace(/(?<=\d)[S](?=\d)/g, '5')
+    .replace(/[–—−]/g, '-')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
-function parseIndianExpiryDate(
-  text: string,
-): { expiryDate: string; rawMatch: string; batchCode?: string } | null {
-  const normalized = cleanOcrNumericConfusions(text)
-  if (!normalized) return null
+function fixNumericToken(token: string): string {
+  return token
+    .replace(/[OQ]/g, '0')
+    .replace(/[IL!]/g, '1')
+    .replace(/Z/g, '2')
+    .replace(/S/g, '5')
+    .replace(/B/g, '8')
+}
 
-  const batchMatch = normalized.match(
-    /(?:BATCH(?:\s*NO)?|B\.?\s*N\.?|LOT)\s*[:.\-#]?\s*([A-Z0-9-]{3,14})/i,
+export function extractExpiryDateFromText(rawText: string): string | null {
+  const text = cleanOcrTextForDates(rawText)
+  if (!text) return null
+
+  // Split into lines so we can prioritize lines mentioning EXP / BB / USE BY
+  // and avoid picking MFG / PKD dates if an expiry date is also present.
+  const lines = text.split(/\n+/)
+  const expiryLines = lines.filter((l) =>
+    /(EXP|EXPIRY|EXP\.|BB|BEST\s*BEF|USE\s*BY|VALID\s*(?:TILL|UNTIL|THRU))/.test(
+      l,
+    ),
   )
-  const batchCode = batchMatch?.[1]?.toUpperCase()
+  const searchPool =
+    expiryLines.length > 0
+      ? [...expiryLines, ...lines.filter((l) => !/(\bMFG\b|\bPKD\b|\bMFD\b)/.test(l))]
+      : lines
 
-  const tryExtractFromSegment = (
-    segment: string,
-  ): { expiryDate: string; rawMatch: string } | null => {
+  const candidates: { date: string; priority: number }[] = []
+
+  const addCandidate = (iso: string | null, priority: number) => {
+    if (!iso) return
+    // Reject obvious old manufacturing years before 2024 unless nothing else exists
+    const year = Number(iso.slice(0, 4))
+    const adjustedPriority = year < 2024 ? priority - 5 : priority
+    candidates.push({ date: iso, priority: adjustedPriority })
+  }
+
+  for (let idx = 0; idx < searchPool.length; idx++) {
+    const line = searchPool[idx]
+    const basePrio = idx < expiryLines.length ? 20 : 10
+
     // 1. YYYY-MM-DD or YYYY/MM/DD
-    const ymdMatches = Array.from(
-      segment.matchAll(/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b/g),
-    )
-    for (const match of ymdMatches) {
-      const iso = buildValidIsoDate(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        Number(match[3]),
-      )
-      if (iso) return { expiryDate: iso, rawMatch: match[0] }
+    for (const m of line.matchAll(
+      /\b([0-9OIL!SZB]{4})[\/\-.]([0-9OIL!SZB]{1,2})[\/\-.]([0-9OIL!SZB]{1,2})\b/g,
+    )) {
+      const y = normalizeYear(fixNumericToken(m[1]))
+      const mo = Number(fixNumericToken(m[2]))
+      const d = Number(fixNumericToken(m[3]))
+      if (y) addCandidate(toIsoDate(y, mo, d), basePrio + 3)
     }
 
-    // 2. DD/MM/YYYY or DD-MM-YY
-    const dmyMatches = Array.from(
-      segment.matchAll(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g),
-    )
-    for (const match of dmyMatches) {
-      const iso = buildValidIsoDate(
-        normalizeYear(match[3]),
-        Number(match[2]) - 1,
-        Number(match[1]),
-      )
-      if (iso) return { expiryDate: iso, rawMatch: match[0] }
-    }
+    // 2. DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (and 2-digit year DD/MM/YY)
+    for (const m of line.matchAll(
+      /\b([0-9OIL!SZB]{1,2})\s*[\/\-.]\s*([0-9OIL!SZB]{1,2})\s*[\/\-.]\s*([0-9OIL!SZB]{2,4})\b/g,
+    )) {
+      const a = Number(fixNumericToken(m[1]))
+      const b = Number(fixNumericToken(m[2]))
+      const y = normalizeYear(fixNumericToken(m[3]))
+      if (!y) continue
 
-    // 3. DD-MMM-YYYY or DD MMM YY
-    const namedDayMonth = Array.from(
-      segment.matchAll(
-        /\b(\d{1,2})[\s./-]+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s./-]+(\d{2,4})\b/gi,
-      ),
-    )
-    for (const match of namedDayMonth) {
-      const month = MONTH_MAP[match[2].toLowerCase()]
-      if (month !== undefined) {
-        const iso = buildValidIsoDate(
-          normalizeYear(match[3]),
-          month,
-          Number(match[1]),
-        )
-        if (iso) return { expiryDate: iso, rawMatch: match[0] }
+      // Indian / standard DD/MM first; if day > 12 and month <= 12, swap
+      if (a >= 1 && a <= 31 && b >= 1 && b <= 12) {
+        if (a > 12) {
+          addCandidate(toIsoDate(y, b, a), basePrio + 4)
+        } else {
+          addCandidate(toIsoDate(y, b, a), basePrio + 2)
+          // Also keep MM/DD fallback slightly lower priority if ambiguous
+          if (b > 12 && a <= 12) {
+            addCandidate(toIsoDate(y, a, b), basePrio + 1)
+          }
+        }
       }
     }
 
-    // 4. MMM YYYY or MMM-YY
-    const namedMonthYear = Array.from(
-      segment.matchAll(
-        /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s,./-]+(\d{2,4})\b/gi,
-      ),
-    )
-    for (const match of namedMonthYear) {
-      const month = MONTH_MAP[match[1].toLowerCase()]
-      if (month !== undefined) {
-        const iso = lastDayOfMonthIso(normalizeYear(match[2]), month)
-        if (iso) return { expiryDate: iso, rawMatch: match[0] }
+    // 3. Named month + day + year (e.g., 15 AUG 2026 or AUG 15, 2026)
+    for (const m of line.matchAll(
+      /\b([A-Z]{3,9})\s+([0-9OIL!SZB]{1,2})(?:ST|ND|RD|TH)?,?\s+([0-9OIL!SZB]{2,4})\b/g,
+    )) {
+      const mo = MONTH_MAP[m[1].toLowerCase()]
+      const d = Number(fixNumericToken(m[2]))
+      const y = normalizeYear(fixNumericToken(m[3]))
+      if (mo && y) addCandidate(toIsoDate(y, mo, d), basePrio + 3)
+    }
+
+    // 4. Named month + year (e.g., DEC 2026, OCT/26, FEB-2027) -> last day of month
+    for (const m of line.matchAll(
+      /\b([A-Z]{3,9})\s*[\/\-.]?\s*([0-9OIL!SZB]{2,4})\b/g,
+    )) {
+      const mo = MONTH_MAP[m[1].toLowerCase()]
+      const y = normalizeYear(fixNumericToken(m[2]))
+      if (mo && y) {
+        const lastDay = daysInMonth(y, mo)
+        addCandidate(toIsoDate(y, mo, lastDay), basePrio + 1)
       }
     }
 
-    // 5. MM/YYYY or MM/YY
-    const monthYearMatches = Array.from(
-      segment.matchAll(/\b(0?[1-9]|1[0-2])[./-](\d{2,4})\b/g),
-    )
-    for (const match of monthYearMatches) {
-      const month = Number(match[1]) - 1
-      const year = normalizeYear(match[2])
-      const iso = lastDayOfMonthIso(year, month)
-      if (iso) return { expiryDate: iso, rawMatch: match[0] }
-    }
-
-    return null
-  }
-
-  // Prioritize dates near EXP / EXPIRY / BEST BEFORE / BB / USE BY
-  const keywordRegex =
-    /(?:EXP(?:IRY)?(?:\s*DATE)?|USE\s*BY|BEST\s*BEFORE|B\.?\s*B\.?)[^A-Z0-9]{0,6}([^;\n]{4,38})/gi
-  const keywordMatches = Array.from(normalized.matchAll(keywordRegex))
-  for (const kwMatch of keywordMatches) {
-    const parsed = tryExtractFromSegment(kwMatch[1])
-    if (parsed) {
-      return { ...parsed, batchCode }
+    // 5. MM/YYYY or MM/YY -> last day of month
+    for (const m of line.matchAll(
+      /\b([0-9OIL!SZB]{1,2})\s*[\/\-.]\s*([0-9OIL!SZB]{2,4})\b/g,
+    )) {
+      const mo = Number(fixNumericToken(m[1]))
+      const y = normalizeYear(fixNumericToken(m[2]))
+      if (mo >= 1 && mo <= 12 && y) {
+        const lastDay = daysInMonth(y, mo)
+        addCandidate(toIsoDate(y, mo, lastDay), basePrio)
+      }
     }
   }
 
-  // Fallback excluding PKD/MFG if another date exists
-  const withoutMfg = normalized.replace(
-    /(?:PKD|MFD|MFG)(?:\s*DATE)?[^A-Z0-9]{0,6}\d{1,2}[./-][A-Z0-9]{1,4}[./-]\d{2,4}/gi,
-    ' ',
+  if (candidates.length === 0) return null
+  candidates.sort((a, b) => b.priority - a.priority)
+  return candidates[0].date
+}
+
+function extractBatchCode(rawText: string): string | undefined {
+  const match = rawText.match(
+    /\b(?:BATCH|LOT|B\.?\s*NO\.?|BATCH\s*NO\.?)[:\s#-]*([A-Z0-9-]{3,16})\b/i,
   )
-  const fallbackParsed =
-    tryExtractFromSegment(withoutMfg) ?? tryExtractFromSegment(normalized)
-
-  if (!fallbackParsed) return null
-  return { ...fallbackParsed, batchCode }
+  return match?.[1]?.toUpperCase()
 }
 
 /**
- * Preprocess a cropped or full image onto an offscreen canvas:
- * - Upscale 2x (clamped for OCR clarity & speed)
- * - Convert to grayscale and stretch/boost contrast for faint packaging stamps
+ * Creates a preprocessed canvas for OCR.
+ * Mode 'balanced' preserves thin/faint ink; 'high_contrast' boosts faint labels.
  */
-function preprocessCanvasForOcr(
+function buildProcessedCanvas(
   source: HTMLVideoElement | HTMLImageElement,
-  cropRect?: { sx: number; sy: number; sw: number; sh: number },
+  mode: 'balanced' | 'high_contrast',
 ): HTMLCanvasElement {
   const srcWidth =
     source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth
   const srcHeight =
-    source instanceof HTMLVideoElement
-      ? source.videoHeight
-      : source.naturalHeight
+    source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight
 
-  const sx = cropRect ? Math.max(0, Math.round(cropRect.sx)) : 0
-  const sy = cropRect ? Math.max(0, Math.round(cropRect.sy)) : 0
-  const sw = cropRect
-    ? Math.max(1, Math.min(srcWidth - sx, Math.round(cropRect.sw)))
-    : Math.max(1, srcWidth)
-  const sh = cropRect
-    ? Math.max(1, Math.min(srcHeight - sy, Math.round(cropRect.sh)))
-    : Math.max(1, srcHeight)
-
-  const targetWidth = Math.min(1800, Math.max(720, sw * 2))
-  const scale = targetWidth / sw
-  const targetHeight = Math.max(180, Math.round(sh * scale))
+  const safeW = srcWidth || 1280
+  const safeH = srcHeight || 720
+  const targetWidth = Math.min(1800, Math.max(1100, safeW))
+  const scale = targetWidth / safeW
 
   const canvas = document.createElement('canvas')
-  canvas.width = targetWidth
-  canvas.height = targetHeight
+  canvas.width = Math.round(safeW * scale)
+  canvas.height = Math.round(safeH * scale)
+
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
 
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight)
 
-  const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight)
-  const data = imageData.data
-
-  // Convert to grayscale and find dynamic min/max luminance for contrast stretch
-  let minLum = 255
-  let maxLum = 0
-  const lumBuffer = new Uint8ClampedArray(targetWidth * targetHeight)
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    const lum = Math.round(
-      0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2],
-    )
-    lumBuffer[p] = lum
-    if (lum < minLum) minLum = lum
-    if (lum > maxLum) maxLum = lum
+  if (mode === 'balanced') {
+    ctx.filter = 'grayscale(100%) contrast(145%) brightness(105%)'
+  } else {
+    ctx.filter = 'grayscale(100%) contrast(210%) brightness(110%)'
   }
 
-  const range = Math.max(20, maxLum - minLum)
-  const contrastFactor = 1.65
-
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    const stretched = ((lumBuffer[p] - minLum) / range) * 255
-    const contrasted = Math.min(
-      255,
-      Math.max(0, (stretched - 128) * contrastFactor + 128),
-    )
-    // Soft crisp threshold to sharpen dot-matrix / faint ink stamps
-    const finalVal =
-      contrasted > 175 ? 255 : contrasted < 82 ? 0 : Math.round(contrasted)
-    data[i] = finalVal
-    data[i + 1] = finalVal
-    data[i + 2] = finalVal
-  }
-
-  ctx.putImageData(imageData, 0, 0)
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+  ctx.filter = 'none'
   return canvas
 }
 
-function loadFileToImage(file: File): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      resolve(img)
-    }
-    img.onerror = (err) => {
-      URL.revokeObjectURL(url)
-      reject(err)
-    }
-    img.src = url
-  })
-}
-
-export function CameraExpiryOcr({
-  onExpiryDetected,
-  onClose,
-}: CameraExpiryOcrProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
+export function CameraExpiryOcr({ onExpiryDetected, onClose }: CameraExpiryOcrProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const guideBoxRef = useRef<HTMLDivElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [isProcessing, setIsProcessing] = useState(false)
-  const [progressPct, setProgressPct] = useState(0)
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [ocrTextPreview, setOcrTextPreview] = useState<string | null>(null)
-  const [ocrConfidence, setOcrConfidence] = useState<number | null>(null)
+  const [cameraError, setCameraError] = useState<string | null>(null)
+  const [capturedPreview, setCapturedPreview] = useState<string | null>(null)
+  const [processing, setProcessing] = useState(false)
+  const [statusText, setStatusText] = useState<string>(
+    'Tap on the expiry date to focus, then capture or upload a clear photo.',
+  )
+  const [detectedDate, setDetectedDate] = useState<string>('')
+  const [detectedBatch, setDetectedBatch] = useState<string | undefined>(
+    undefined,
+  )
+  const [rawSnippet, setRawSnippet] = useState<string>('')
+  const [reticle, setReticle] = useState<FocusReticle | null>(null)
 
-  const stopVideoStream = useCallback(() => {
-    const stream = streamRef.current
-    streamRef.current = null
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop())
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
     }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null
-    }
-    setIsLiveCameraOpen(false)
   }, [])
 
-  useEffect(() => {
-    return () => {
-      stopVideoStream()
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl)
-      }
-    }
-  }, [previewUrl, stopVideoStream])
+  const startCamera = useCallback(async () => {
+    setCameraError(null)
+    stopCamera()
 
-  const runOcrOnCanvas = async (canvas: HTMLCanvasElement) => {
-    setErrorMsg(null)
-    setOcrTextPreview(null)
-    setOcrConfidence(null)
-    setIsProcessing(true)
-    setProgressPct(10)
-
-    const processedUrl = canvas.toDataURL('image/png')
-    setPreviewUrl((prev) => {
-      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
-      return processedUrl
-    })
-
-    let worker: Awaited<ReturnType<typeof createWorker>> | null = null
-    try {
-      worker = await createWorker('eng', 1, {
-        logger: (m) => {
-          if (m.status === 'recognizing text') {
-            setProgressPct(Math.max(15, Math.round(m.progress * 100)))
-          }
-        },
-      })
-
-      await worker.setParameters({
-        tessedit_char_whitelist:
-          '0123456789/.-: ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
-      })
-
-      const { data } = await worker.recognize(canvas)
-      const text = (data.text || '').trim()
-      const confidence = Math.round(data.confidence || 0)
-
-      setOcrTextPreview(text || '(No readable text detected)')
-      setOcrConfidence(confidence)
-
-      const parsed = parseIndianExpiryDate(text)
-      if (!parsed) {
-        setErrorMsg(
-          'Could not find an EXP / USE BY / BEST BEFORE date in the highlighted region. Align the date inside the guide box with good lighting and retry.',
-        )
-        return
-      }
-
-      onExpiryDetected({
-        expiryDate: parsed.expiryDate,
-        rawMatch: parsed.rawMatch,
-        batchCode: parsed.batchCode,
-        rawText: text,
-        confidence,
-      })
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'OCR failed to process the image.'
-      setErrorMsg(msg)
-    } finally {
-      if (worker) {
-        await worker.terminate().catch(() => undefined)
-      }
-      setIsProcessing(false)
-    }
-  }
-
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-
-    try {
-      const img = await loadFileToImage(file)
-      const enhancedCanvas = preprocessCanvasForOcr(img)
-      await runOcrOnCanvas(enhancedCanvas)
-    } catch {
-      setErrorMsg('Failed to read the selected image file.')
-    }
-  }
-
-  const handleStartLiveCamera = async () => {
-    setErrorMsg(null)
-    if (
-      !window.isSecureContext &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1'
-    ) {
-      setErrorMsg(
-        'Live video requires HTTPS or localhost. Use "Snap / Upload Photo" below instead.',
-      )
-      return
-    }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setErrorMsg(
-        'Live video camera is unavailable on this browser. Use "Snap / Upload Photo" instead.',
+      setCameraError(
+        'Camera API is unavailable in this browser. Use "Upload Photo" instead.',
       )
       return
     }
@@ -436,225 +305,351 @@ export function CameraExpiryOcr({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
         },
         audio: false,
       })
       streamRef.current = stream
-      setIsLiveCameraOpen(true)
-      window.requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-          void videoRef.current.play().catch(() => undefined)
-        }
-      })
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        await videoRef.current.play().catch(() => {})
+      }
     } catch {
-      setErrorMsg(
-        'Camera permission denied or camera busy. You can still use "Snap / Upload Photo" below.',
+      setCameraError(
+        'Could not access rear camera. Check camera permission or upload a photo.',
       )
     }
-  }
+  }, [stopCamera])
 
-  const handleCaptureVideoFrame = () => {
+  useEffect(() => {
+    void startCamera()
+    return () => {
+      stopCamera()
+    }
+  }, [startCamera, stopCamera])
+
+  const handleTapToFocus = async (e: MouseEvent<HTMLVideoElement>) => {
     const video = videoRef.current
-    if (!video || video.videoWidth === 0 || video.videoHeight === 0) return
+    if (!video) return
 
-    // Compute crop rectangle matching the focused rectangular guide box overlay
-    let cropRect: { sx: number; sy: number; sw: number; sh: number } | undefined
-    const guideEl = guideBoxRef.current
-    if (guideEl) {
-      const videoRect = video.getBoundingClientRect()
-      const guideRect = guideEl.getBoundingClientRect()
+    const rect = video.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
 
-      if (videoRect.width > 0 && videoRect.height > 0) {
-        const relLeft = Math.max(0, (guideRect.left - videoRect.left) / videoRect.width)
-        const relTop = Math.max(0, (guideRect.top - videoRect.top) / videoRect.height)
-        const relWidth = Math.min(1 - relLeft, guideRect.width / videoRect.width)
-        const relHeight = Math.min(1 - relTop, guideRect.height / videoRect.height)
+    const xPx = e.clientX - rect.left
+    const yPx = e.clientY - rect.top
+    const nx = Math.min(1, Math.max(0, xPx / rect.width))
+    const ny = Math.min(1, Math.max(0, yPx / rect.height))
 
-        cropRect = {
-          sx: relLeft * video.videoWidth,
-          sy: relTop * video.videoHeight,
-          sw: relWidth * video.videoWidth,
-          sh: relHeight * video.videoHeight,
-        }
-      }
+    setReticle({ xPx, yPx, status: 'focusing' })
+
+    const track = streamRef.current?.getVideoTracks()?.[0]
+    if (!track) {
+      setReticle({ xPx, yPx, status: 'unsupported' })
+      return
     }
 
-    const enhancedCanvas = preprocessCanvasForOcr(video, cropRect)
-    stopVideoStream()
-    void runOcrOnCanvas(enhancedCanvas)
+    try {
+      const caps = (track.getCapabilities?.() ?? {}) as Record<string, unknown>
+      const focusModes = Array.isArray(caps.focusMode)
+        ? (caps.focusMode as string[])
+        : []
+
+      const advancedConstraint: Record<string, unknown> = {}
+      if (focusModes.includes('manual')) {
+        advancedConstraint.focusMode = 'manual'
+      } else if (focusModes.includes('single-shot')) {
+        advancedConstraint.focusMode = 'single-shot'
+      } else if (focusModes.includes('continuous')) {
+        advancedConstraint.focusMode = 'continuous'
+      }
+
+      if ('pointsOfInterest' in caps) {
+        advancedConstraint.pointsOfInterest = [{ x: nx, y: ny }]
+      }
+
+      if (Object.keys(advancedConstraint).length > 0) {
+        await track.applyConstraints({
+          advanced: [advancedConstraint as MediaTrackConstraintSet],
+        })
+        setReticle({ xPx, yPx, status: 'locked' })
+        setStatusText('Focus adjusted to tapped area.')
+      } else {
+        setReticle({ xPx, yPx, status: 'unsupported' })
+        setStatusText(
+          'Browser locks auto-focus; hold ~10–15 cm away and tap Capture.',
+        )
+      }
+    } catch {
+      setReticle({ xPx, yPx, status: 'unsupported' })
+    }
+
+    window.setTimeout(() => {
+      setReticle((prev) => (prev ? null : null))
+    }, 1200)
   }
 
-  const handleClose = () => {
-    stopVideoStream()
-    onClose()
+  const runOcrPasses = async (
+    imageSource: HTMLVideoElement | HTMLImageElement,
+  ) => {
+    setProcessing(true)
+    setDetectedDate('')
+    setDetectedBatch(undefined)
+    setRawSnippet('')
+    setStatusText('Reading expiry date with OCR...')
+
+    const worker = await createWorker('eng')
+    try {
+      await worker.setParameters({
+        tessedit_char_whitelist:
+          '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/.-: ',
+      })
+
+      const balancedCanvas = buildProcessedCanvas(imageSource, 'balanced')
+      const firstPass = await worker.recognize(balancedCanvas)
+      const firstText = firstPass.data.text || ''
+      let dateFound = extractExpiryDateFromText(firstText)
+      let combinedText = firstText
+
+      if (!dateFound) {
+        setStatusText('Trying high-contrast pass on label...')
+        const highContrastCanvas = buildProcessedCanvas(
+          imageSource,
+          'high_contrast',
+        )
+        const secondPass = await worker.recognize(highContrastCanvas)
+        const secondText = secondPass.data.text || ''
+        combinedText = `${firstText}\n---\n${secondText}`
+        dateFound = extractExpiryDateFromText(secondText)
+      }
+
+      const batchFound = extractBatchCode(combinedText)
+      setRawSnippet(combinedText.trim().slice(0, 180))
+
+      if (dateFound) {
+        setDetectedDate(dateFound)
+        setDetectedBatch(batchFound)
+        setStatusText(`Detected expiry date: ${dateFound}`)
+      } else {
+        setStatusText(
+          'Could not clearly read a date. Enter/adjust it below or retake closer.',
+        )
+      }
+    } catch {
+      setStatusText(
+        'OCR failed to process image. You can still enter the date below.',
+      )
+    } finally {
+      await worker.terminate()
+      setProcessing(false)
+    }
+  }
+
+  const handleCapturePhoto = async () => {
+    const video = videoRef.current
+    if (!video || video.readyState < 2) return
+
+    const snapCanvas = document.createElement('canvas')
+    snapCanvas.width = video.videoWidth || 1280
+    snapCanvas.height = video.videoHeight || 720
+    const ctx = snapCanvas.getContext('2d')
+    if (!ctx) return
+
+    ctx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height)
+    const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.92)
+    setCapturedPreview(dataUrl)
+    stopCamera()
+
+    const img = new Image()
+    img.onload = () => {
+      void runOcrPasses(img)
+    }
+    img.src = dataUrl
+  }
+
+  const handleUploadFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return
+      setCapturedPreview(reader.result)
+      stopCamera()
+
+      const img = new Image()
+      img.onload = () => {
+        void runOcrPasses(img)
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleRetake = () => {
+    setCapturedPreview(null)
+    setDetectedDate('')
+    setDetectedBatch(undefined)
+    setRawSnippet('')
+    setStatusText(
+      'Tap on the expiry date to focus, then capture or upload a clear photo.',
+    )
+    void startCamera()
+  }
+
+  const handleConfirm = () => {
+    if (!detectedDate) return
+    onExpiryDetected({
+      expiryDate: detectedDate,
+      batchCode: detectedBatch,
+      rawText: rawSnippet,
+      rawMatch: detectedDate
+    })
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/80 p-4 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-label="OCR Expiry Date Capture"
-    >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
+      <div className="w-full max-w-md space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xl">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Camera className="h-4 w-4 text-sky-600" />
-            <span className="text-sm font-bold text-stone-900">
-              Scan Expiry Stamp (OCR)
-            </span>
+            <ScanLine className="h-4 w-4 text-emerald-600" />
+            <h3 className="text-sm font-bold text-stone-900">
+              Scan Expiry Date (OCR)
+            </h3>
           </div>
           <button
             type="button"
-            onClick={handleClose}
+            onClick={() => {
+              stopCamera()
+              onClose()
+            }}
+            className="rounded-lg p-1 text-stone-500 hover:bg-stone-100"
             aria-label="Close OCR scanner"
-            className="rounded-lg bg-stone-100 p-1.5 text-stone-600 hover:bg-stone-200"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-3 p-4">
-          <p className="text-xs text-stone-600">
-            Align <span className="font-semibold">EXP</span>,{' '}
-            <span className="font-semibold">USE BY</span>, or{' '}
-            <span className="font-semibold">BEST BEFORE / BB</span> inside the
-            guide box. Frames are cropped, upscaled 2×, grayscaled, and contrast-boosted
-            for glossy packets.
-          </p>
-
-          {/* Live Video Snapshot Mode with Focused Guide Box */}
-          {isLiveCameraOpen && (
-            <div className="space-y-2">
-              <div className="relative overflow-hidden rounded-xl bg-black">
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  className="max-h-64 w-full object-cover"
-                />
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
+        <div className="relative overflow-hidden rounded-xl border border-stone-200 bg-stone-950">
+          {capturedPreview ? (
+            <img
+              src={capturedPreview}
+              alt="Captured packaging label"
+              className="max-h-60 w-full object-contain"
+            />
+          ) : cameraError ? (
+            <div className="flex h-52 items-center justify-center p-4 text-center text-xs text-rose-200">
+              {cameraError}
+            </div>
+          ) : (
+            <div className="relative">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                onClick={(e) => void handleTapToFocus(e)}
+                className="h-56 w-full cursor-crosshair object-cover"
+              />
+              {reticle && (
+                <div
+                  style={{ left: reticle.xPx, top: reticle.yPx }}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                >
                   <div
-                    ref={guideBoxRef}
-                    className="relative h-16 w-4/5 rounded-lg border-2 border-sky-400 bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.42)]"
+                    className={`flex h-12 w-12 items-center justify-center rounded-full border-2 transition-transform ${
+                      reticle.status === 'locked'
+                        ? 'scale-95 border-emerald-400 bg-emerald-400/15'
+                        : 'border-amber-300 bg-amber-300/15'
+                    }`}
                   >
-                    <span className="absolute -top-5 left-1 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      Align EXP / BB / USE BY here
-                    </span>
+                    <Crosshair className="h-4 w-4 text-white" />
                   </div>
                 </div>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleCaptureVideoFrame}
-                  className="flex-1 rounded-xl bg-sky-600 py-2 text-xs font-bold text-white hover:bg-sky-700"
-                >
-                  Capture & Read Date
-                </button>
-                <button
-                  type="button"
-                  onClick={stopVideoStream}
-                  className="rounded-xl border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-                >
-                  Cancel
-                </button>
+              )}
+              <div className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white">
+                Tap date to focus
               </div>
             </div>
           )}
+        </div>
 
-          {/* Action Buttons */}
-          {!isLiveCameraOpen && (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => void handleStartLiveCamera()}
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-60"
-              >
-                <Video className="h-4 w-4" />
-                <span>Live Guide Box</span>
-              </button>
+        <p className="text-xs font-medium text-stone-600">{statusText}</p>
 
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-xs font-bold text-stone-800 hover:bg-stone-100 disabled:opacity-60"
-              >
-                <ImagePlus className="h-4 w-4 text-sky-600" />
-                <span>Snap / Upload Photo</span>
-              </button>
-            </div>
+        <div className="flex items-center gap-2">
+          {!capturedPreview && !cameraError && (
+            <button
+              type="button"
+              disabled={processing}
+              onClick={() => void handleCapturePhoto()}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+            >
+              <Camera className="h-4 w-4" />
+              <span>Capture & Scan</span>
+            </button>
           )}
 
+          {capturedPreview && (
+            <button
+              type="button"
+              disabled={processing}
+              onClick={handleRetake}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 py-2 text-xs font-semibold text-stone-800 hover:bg-stone-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Retake</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={processing}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Upload Photo</span>
+          </button>
           <input
             ref={fileInputRef}
             type="file"
             accept="image/*"
-            capture="environment"
-            onChange={(e) => void handleFileChange(e)}
+            onChange={handleUploadFile}
             className="hidden"
           />
-
-          {/* Preprocessed Crop Preview */}
-          {previewUrl && !isLiveCameraOpen && (
-            <div className="space-y-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">
-                Enhanced Grayscale OCR Input (2× Upscaled)
-              </p>
-              <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
-                <img
-                  src={previewUrl}
-                  alt="Preprocessed expiry stamp"
-                  className="max-h-36 w-full object-contain"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Processing Progress */}
-          {isProcessing && (
-            <div className="flex items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900">
-              <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
-              <span>
-                Reading expiry date with Tesseract OCR ({progressPct}%)...
-              </span>
-            </div>
-          )}
-
-          {/* OCR Raw Text & Confidence Preview */}
-          {ocrTextPreview && !isProcessing && (
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-[11px] text-stone-600">
-              <div className="mb-1 flex items-center justify-between gap-2 font-semibold text-stone-700">
-                <span className="flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  Detected OCR Text
-                </span>
-                {ocrConfidence !== null && (
-                  <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[10px] font-bold text-stone-800">
-                    Confidence: {ocrConfidence}%
-                  </span>
-                )}
-              </div>
-              <p className="line-clamp-3 font-mono text-[10px]">
-                {ocrTextPreview}
-              </p>
-            </div>
-          )}
-
-          {/* Error Message */}
-          {errorMsg && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
         </div>
+
+        <div className="space-y-1 pt-1">
+          <label className="block text-[11px] font-semibold text-stone-700">
+            Detected / Editable Expiry Date
+          </label>
+          <input
+            type="date"
+            value={detectedDate}
+            onChange={(e) => setDetectedDate(e.target.value)}
+            className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-900 outline-none focus:border-emerald-500 focus:bg-white"
+          />
+        </div>
+
+        {rawSnippet && (
+          <details className="rounded-xl bg-stone-50 p-2 text-[10px] text-stone-500">
+            <summary className="cursor-pointer font-semibold text-stone-600">
+              View OCR raw text
+            </summary>
+            <pre className="mt-1 whitespace-pre-wrap break-all font-mono">
+              {rawSnippet}
+            </pre>
+          </details>
+        )}
+
+        <button
+          type="button"
+          disabled={!detectedDate || processing}
+          onClick={handleConfirm}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          <Check className="h-4 w-4" />
+          <span>{processing ? 'Scanning...' : 'Use Expiry Date'}</span>
+        </button>
       </div>
     </div>
   )

@@ -69,6 +69,8 @@ export function DashboardPage() {
     }
   }, [])
 
+  const expiryWindowDays = profile?.expiryAlertDays ?? 2
+
   const fefoSortedItems = useMemo(() => {
     return [...items].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))
   }, [items])
@@ -76,9 +78,9 @@ export function DashboardPage() {
   const expiringSoonItems = useMemo(() => {
     return fefoSortedItems.filter((item) => {
       const days = getDaysUntilExpiry(item.expiryDate)
-      return days >= 0 && days <= 2
+      return days >= 0 && days <= expiryWindowDays
     })
-  }, [fefoSortedItems])
+  }, [fefoSortedItems, expiryWindowDays])
 
   const expiredItems = useMemo(() => {
     return fefoSortedItems.filter(
@@ -195,7 +197,7 @@ export function DashboardPage() {
         classes: 'bg-rose-100 text-rose-700 border-rose-200',
       }
     }
-    if (days <= 2) {
+    if (days <= expiryWindowDays) {
       return {
         label: t('dashboard.expiresInDays', { count: days }),
         classes: 'bg-amber-100 text-amber-800 border-amber-200',
@@ -251,7 +253,7 @@ export function DashboardPage() {
                 <Sparkles className="h-4 w-4 shrink-0 text-amber-600" />
               </div>
               <p className="mt-0.5 text-xs text-amber-800">
-                {t('dashboard.useFirstSubtitle')}
+                {t('dashboard.useFirstSubtitle', { days: expiryWindowDays })}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {expiringSoonItems.slice(0, 4).map((item) => (
@@ -304,7 +306,7 @@ export function DashboardPage() {
                 : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
             }`}
           >
-            {t('dashboard.filters.expiringSoon')} ({expiringSoonItems.length})
+            {t('dashboard.filters.expiringSoon', { days: expiryWindowDays })} ({expiringSoonItems.length})
           </button>
 
           <button
