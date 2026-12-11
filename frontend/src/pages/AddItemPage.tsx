@@ -648,7 +648,52 @@ export function AddItemPage() {
           </div>
         </div>
 
-        {submitMessage && (
+        {category.toLowerCase() === 'medicine' && (
+  <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+    <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+      Medicine Details &amp; Safety
+    </p>
+    <div className="grid grid-cols-2 gap-2">
+      <div>
+        <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+          Dosage / Strength
+        </label>
+        <input
+          type="text"
+          name="medicineDosage"
+          placeholder="e.g., 500mg, 10ml"
+          className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
+        />
+      </div>
+      <div>
+        <label className="mb-1 block text-[11px] font-semibold text-stone-700">
+          Storage Condition
+        </label>
+        <input
+          type="text"
+          name="medicineStorage"
+          placeholder="e.g., Cool & dry, <25°C"
+          className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-900 outline-none focus:border-emerald-500"
+        />
+      </div>
+    </div>
+    <label className="flex items-center gap-2 text-xs text-stone-700">
+      <input
+        type="checkbox"
+        name="medicinePrescription"
+        className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+      />
+      <span>Requires prescription (Rx) — not eligible for community sharing</span>
+    </label>
+    {expiryDate && new Date(expiryDate) < new Date(new Date().toDateString()) && (
+      <p className="rounded-lg bg-red-100 px-2.5 py-1.5 text-[11px] font-semibold text-red-800">
+        Warning: This medicine is past its expiry date. Dispose of safely and do not consume or share.
+      </p>
+    )}
+  </div>
+)}
+
+{submitMessage && (
           <div className="rounded-xl bg-emerald-600 px-3 py-2 text-center text-xs font-semibold text-white">
             {submitMessage}
           </div>

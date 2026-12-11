@@ -249,8 +249,11 @@ export const INITIAL_USER_PROFILE: UserProfile = {
   name: 'Ullas P',
   householdName: 'VTU Hostel Suite 204',
   mode: 'hostel',
+  role: 'user',
+  verificationStatus: 'not_required',
   location: 'Belagavi / Bengaluru Campus',
   language: 'en',
+  expiryAlertDays: 3,
   members: [
     { id: 'm-1', name: 'Ullas P', role: 'Admin · Hostel Lead', initials: 'UP' },
     { id: 'm-2', name: 'Vishwas L', role: 'Inventory & OCR', initials: 'VL' },

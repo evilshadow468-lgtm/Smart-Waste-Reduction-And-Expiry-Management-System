@@ -16,6 +16,7 @@ export interface OcrExpiryResult {
   rawMatch: string
   batchCode?: string
   rawText: string
+  confidence: number
 }
 
 interface CameraExpiryOcrProps {
@@ -53,12 +54,16 @@ const MONTH_MAP: Record<string, number> = {
 function normalizeYear(rawYear: string): number {
   const num = Number(rawYear)
   if (rawYear.length === 2) {
-    return 2000 + num
+    return num >= 70 ? 1900 + num : 2000 + num
   }
   return num
 }
 
-function buildValidIsoDate(year: number, monthIndex: number, day: number): string | null {
+function buildValidIsoDate(
+  year: number,
+  monthIndex: number,
+  day: number,
+): string | null {
   if (year < 2020 || year > 2040) return null
   if (monthIndex < 0 || monthIndex > 11) return null
   if (day < 1 || day > 31) return null
@@ -82,67 +87,93 @@ function lastDayOfMonthIso(year: number, monthIndex: number): string | null {
   return formatIsoDate(lastDay)
 }
 
+function cleanOcrNumericConfusions(text: string): string {
+  return text
+    .toUpperCase()
+    .replace(/[|]/g, '/')
+    .replace(/(?<=\d)[O](?=\d)/g, '0')
+    .replace(/(?<=\d)[IL](?=\d)/g, '1')
+    .replace(/(?<=\d)[S](?=\d)/g, '5')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function parseIndianExpiryDate(
   text: string,
 ): { expiryDate: string; rawMatch: string; batchCode?: string } | null {
-  const normalized = text.replace(/\s+/g, ' ').trim()
+  const normalized = cleanOcrNumericConfusions(text)
   if (!normalized) return null
 
-  // Extract optional batch code like "BATCH NO: KA123" or "BN 45B"
   const batchMatch = normalized.match(
     /(?:BATCH(?:\s*NO)?|B\.?\s*N\.?|LOT)\s*[:.\-#]?\s*([A-Z0-9-]{3,14})/i,
   )
   const batchCode = batchMatch?.[1]?.toUpperCase()
 
-  const datePatterns: RegExp[] = [
-    // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY or DD/MM/YY
-    /\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/gi,
-    // DD MMM YYYY or DD-MMM-YY or DD MMM YY
-    /\b(\d{1,2})[\s./-](JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s./-]+(\d{2,4})\b/gi,
-    // MMM YYYY or MMM YY (e.g. DEC 2026)
-    /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s./-]+(\d{2,4})\b/gi,
-    // MM/YYYY or MM-YY
-    /\b(\d{1,2})[./-](\d{2,4})\b/gi,
-  ]
-
   const tryExtractFromSegment = (
     segment: string,
   ): { expiryDate: string; rawMatch: string } | null => {
-    // 1. DD/MM/YYYY or DD-MM-YY
-    const numericFull = Array.from(segment.matchAll(datePatterns[0]))
-    for (const match of numericFull) {
-      const day = Number(match[1])
-      const month = Number(match[2]) - 1
-      const year = normalizeYear(match[3])
-      const iso = buildValidIsoDate(year, month, day)
+    // 1. YYYY-MM-DD or YYYY/MM/DD
+    const ymdMatches = Array.from(
+      segment.matchAll(/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b/g),
+    )
+    for (const match of ymdMatches) {
+      const iso = buildValidIsoDate(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+      )
       if (iso) return { expiryDate: iso, rawMatch: match[0] }
     }
 
-    // 2. DD MMM YYYY or DD-MMM-YY
-    const namedDayMonth = Array.from(segment.matchAll(datePatterns[1]))
+    // 2. DD/MM/YYYY or DD-MM-YY
+    const dmyMatches = Array.from(
+      segment.matchAll(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/g),
+    )
+    for (const match of dmyMatches) {
+      const iso = buildValidIsoDate(
+        normalizeYear(match[3]),
+        Number(match[2]) - 1,
+        Number(match[1]),
+      )
+      if (iso) return { expiryDate: iso, rawMatch: match[0] }
+    }
+
+    // 3. DD-MMM-YYYY or DD MMM YY
+    const namedDayMonth = Array.from(
+      segment.matchAll(
+        /\b(\d{1,2})[\s./-]+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s./-]+(\d{2,4})\b/gi,
+      ),
+    )
     for (const match of namedDayMonth) {
-      const day = Number(match[1])
       const month = MONTH_MAP[match[2].toLowerCase()]
-      const year = normalizeYear(match[3])
       if (month !== undefined) {
-        const iso = buildValidIsoDate(year, month, day)
+        const iso = buildValidIsoDate(
+          normalizeYear(match[3]),
+          month,
+          Number(match[1]),
+        )
         if (iso) return { expiryDate: iso, rawMatch: match[0] }
       }
     }
 
-    // 3. MMM YYYY
-    const namedMonthYear = Array.from(segment.matchAll(datePatterns[2]))
+    // 4. MMM YYYY or MMM-YY
+    const namedMonthYear = Array.from(
+      segment.matchAll(
+        /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*[\s,./-]+(\d{2,4})\b/gi,
+      ),
+    )
     for (const match of namedMonthYear) {
       const month = MONTH_MAP[match[1].toLowerCase()]
-      const year = normalizeYear(match[2])
       if (month !== undefined) {
-        const iso = lastDayOfMonthIso(year, month)
+        const iso = lastDayOfMonthIso(normalizeYear(match[2]), month)
         if (iso) return { expiryDate: iso, rawMatch: match[0] }
       }
     }
 
-    // 4. MM/YYYY or MM/YY
-    const monthYearMatches = Array.from(segment.matchAll(datePatterns[3]))
+    // 5. MM/YYYY or MM/YY
+    const monthYearMatches = Array.from(
+      segment.matchAll(/\b(0?[1-9]|1[0-2])[./-](\d{2,4})\b/g),
+    )
     for (const match of monthYearMatches) {
       const month = Number(match[1]) - 1
       const year = normalizeYear(match[2])
@@ -153,9 +184,9 @@ function parseIndianExpiryDate(
     return null
   }
 
-  // First priority: segments anchored by EXP / USE BY / BEST BEFORE / BB / B.B.
+  // Prioritize dates near EXP / EXPIRY / BEST BEFORE / BB / USE BY
   const keywordRegex =
-    /(?:EXP(?:IRY)?(?:\s*DATE)?|USE\s*BY|BEST\s*BEFORE|B\.?\s*B\.?)[^A-Z0-9]{0,6}([^;\n]{4,36})/gi
+    /(?:EXP(?:IRY)?(?:\s*DATE)?|USE\s*BY|BEST\s*BEFORE|B\.?\s*B\.?)[^A-Z0-9]{0,6}([^;\n]{4,38})/gi
   const keywordMatches = Array.from(normalized.matchAll(keywordRegex))
   for (const kwMatch of keywordMatches) {
     const parsed = tryExtractFromSegment(kwMatch[1])
@@ -164,7 +195,7 @@ function parseIndianExpiryDate(
     }
   }
 
-  // Fallback: scan full text, removing PKD/MFG segments if present
+  // Fallback excluding PKD/MFG if another date exists
   const withoutMfg = normalized.replace(
     /(?:PKD|MFD|MFG)(?:\s*DATE)?[^A-Z0-9]{0,6}\d{1,2}[./-][A-Z0-9]{1,4}[./-]\d{2,4}/gi,
     ' ',
@@ -176,12 +207,105 @@ function parseIndianExpiryDate(
   return { ...fallbackParsed, batchCode }
 }
 
+/**
+ * Preprocess a cropped or full image onto an offscreen canvas:
+ * - Upscale 2x (clamped for OCR clarity & speed)
+ * - Convert to grayscale and stretch/boost contrast for faint packaging stamps
+ */
+function preprocessCanvasForOcr(
+  source: HTMLVideoElement | HTMLImageElement,
+  cropRect?: { sx: number; sy: number; sw: number; sh: number },
+): HTMLCanvasElement {
+  const srcWidth =
+    source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth
+  const srcHeight =
+    source instanceof HTMLVideoElement
+      ? source.videoHeight
+      : source.naturalHeight
+
+  const sx = cropRect ? Math.max(0, Math.round(cropRect.sx)) : 0
+  const sy = cropRect ? Math.max(0, Math.round(cropRect.sy)) : 0
+  const sw = cropRect
+    ? Math.max(1, Math.min(srcWidth - sx, Math.round(cropRect.sw)))
+    : Math.max(1, srcWidth)
+  const sh = cropRect
+    ? Math.max(1, Math.min(srcHeight - sy, Math.round(cropRect.sh)))
+    : Math.max(1, srcHeight)
+
+  const targetWidth = Math.min(1800, Math.max(720, sw * 2))
+  const scale = targetWidth / sw
+  const targetHeight = Math.max(180, Math.round(sh * scale))
+
+  const canvas = document.createElement('canvas')
+  canvas.width = targetWidth
+  canvas.height = targetHeight
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, targetWidth, targetHeight)
+
+  const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight)
+  const data = imageData.data
+
+  // Convert to grayscale and find dynamic min/max luminance for contrast stretch
+  let minLum = 255
+  let maxLum = 0
+  const lumBuffer = new Uint8ClampedArray(targetWidth * targetHeight)
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const lum = Math.round(
+      0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2],
+    )
+    lumBuffer[p] = lum
+    if (lum < minLum) minLum = lum
+    if (lum > maxLum) maxLum = lum
+  }
+
+  const range = Math.max(20, maxLum - minLum)
+  const contrastFactor = 1.65
+
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const stretched = ((lumBuffer[p] - minLum) / range) * 255
+    const contrasted = Math.min(
+      255,
+      Math.max(0, (stretched - 128) * contrastFactor + 128),
+    )
+    // Soft crisp threshold to sharpen dot-matrix / faint ink stamps
+    const finalVal =
+      contrasted > 175 ? 255 : contrasted < 82 ? 0 : Math.round(contrasted)
+    data[i] = finalVal
+    data[i + 1] = finalVal
+    data[i + 2] = finalVal
+  }
+
+  ctx.putImageData(imageData, 0, 0)
+  return canvas
+}
+
+function loadFileToImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      resolve(img)
+    }
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url)
+      reject(err)
+    }
+    img.src = url
+  })
+}
+
 export function CameraExpiryOcr({
   onExpiryDetected,
   onClose,
 }: CameraExpiryOcrProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const guideBoxRef = useRef<HTMLDivElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
 
   const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false)
@@ -190,6 +314,7 @@ export function CameraExpiryOcr({
   const [progressPct, setProgressPct] = useState(0)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [ocrTextPreview, setOcrTextPreview] = useState<string | null>(null)
+  const [ocrConfidence, setOcrConfidence] = useState<number | null>(null)
 
   const stopVideoStream = useCallback(() => {
     const stream = streamRef.current
@@ -212,21 +337,18 @@ export function CameraExpiryOcr({
     }
   }, [previewUrl, stopVideoStream])
 
-  const runOcrOnSource = async (
-    imageSource: File | Blob | string,
-    objectUrlForPreview?: string,
-  ) => {
+  const runOcrOnCanvas = async (canvas: HTMLCanvasElement) => {
     setErrorMsg(null)
     setOcrTextPreview(null)
+    setOcrConfidence(null)
     setIsProcessing(true)
     setProgressPct(10)
 
-    if (objectUrlForPreview) {
-      setPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev)
-        return objectUrlForPreview
-      })
-    }
+    const processedUrl = canvas.toDataURL('image/png')
+    setPreviewUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev)
+      return processedUrl
+    })
 
     let worker: Awaited<ReturnType<typeof createWorker>> | null = null
     try {
@@ -238,16 +360,22 @@ export function CameraExpiryOcr({
         },
       })
 
-      const {
-        data: { text },
-      } = await worker.recognize(imageSource)
+      await worker.setParameters({
+        tessedit_char_whitelist:
+          '0123456789/.-: ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
+      })
 
-      setOcrTextPreview(text.trim() || '(No readable text detected)')
+      const { data } = await worker.recognize(canvas)
+      const text = (data.text || '').trim()
+      const confidence = Math.round(data.confidence || 0)
+
+      setOcrTextPreview(text || '(No readable text detected)')
+      setOcrConfidence(confidence)
+
       const parsed = parseIndianExpiryDate(text)
-
       if (!parsed) {
         setErrorMsg(
-          'Could not find an EXP / USE BY / BEST BEFORE date in that photo. Try a closer, well-lit shot of the date stamp.',
+          'Could not find an EXP / USE BY / BEST BEFORE date in the highlighted region. Align the date inside the guide box with good lighting and retry.',
         )
         return
       }
@@ -256,7 +384,8 @@ export function CameraExpiryOcr({
         expiryDate: parsed.expiryDate,
         rawMatch: parsed.rawMatch,
         batchCode: parsed.batchCode,
-        rawText: text.trim(),
+        rawText: text,
+        confidence,
       })
     } catch (err) {
       const msg =
@@ -270,12 +399,18 @@ export function CameraExpiryOcr({
     }
   }
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file) return
-    const url = URL.createObjectURL(file)
-    void runOcrOnSource(file, url)
     e.target.value = ''
+    if (!file) return
+
+    try {
+      const img = await loadFileToImage(file)
+      const enhancedCanvas = preprocessCanvasForOcr(img)
+      await runOcrOnCanvas(enhancedCanvas)
+    } catch {
+      setErrorMsg('Failed to read the selected image file.')
+    }
   }
 
   const handleStartLiveCamera = async () => {
@@ -299,7 +434,11 @@ export function CameraExpiryOcr({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
         audio: false,
       })
       streamRef.current = stream
@@ -321,24 +460,31 @@ export function CameraExpiryOcr({
     const video = videoRef.current
     if (!video || video.videoWidth === 0 || video.videoHeight === 0) return
 
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    // Compute crop rectangle matching the focused rectangular guide box overlay
+    let cropRect: { sx: number; sy: number; sw: number; sh: number } | undefined
+    const guideEl = guideBoxRef.current
+    if (guideEl) {
+      const videoRect = video.getBoundingClientRect()
+      const guideRect = guideEl.getBoundingClientRect()
 
+      if (videoRect.width > 0 && videoRect.height > 0) {
+        const relLeft = Math.max(0, (guideRect.left - videoRect.left) / videoRect.width)
+        const relTop = Math.max(0, (guideRect.top - videoRect.top) / videoRect.height)
+        const relWidth = Math.min(1 - relLeft, guideRect.width / videoRect.width)
+        const relHeight = Math.min(1 - relTop, guideRect.height / videoRect.height)
+
+        cropRect = {
+          sx: relLeft * video.videoWidth,
+          sy: relTop * video.videoHeight,
+          sw: relWidth * video.videoWidth,
+          sh: relHeight * video.videoHeight,
+        }
+      }
+    }
+
+    const enhancedCanvas = preprocessCanvasForOcr(video, cropRect)
     stopVideoStream()
-
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return
-        const url = URL.createObjectURL(blob)
-        void runOcrOnSource(blob, url)
-      },
-      'image/jpeg',
-      0.92,
-    )
+    void runOcrOnCanvas(enhancedCanvas)
   }
 
   const handleClose = () => {
@@ -374,13 +520,14 @@ export function CameraExpiryOcr({
 
         <div className="space-y-3 p-4">
           <p className="text-xs text-stone-600">
-            Capture a clear photo of <span className="font-semibold">EXP</span>,{' '}
+            Align <span className="font-semibold">EXP</span>,{' '}
             <span className="font-semibold">USE BY</span>, or{' '}
-            <span className="font-semibold">BEST BEFORE / BB</span> in Indian
-            date formats (DD/MM/YYYY, DD MMM YYYY, MM/YY).
+            <span className="font-semibold">BEST BEFORE / BB</span> inside the
+            guide box. Frames are cropped, upscaled 2×, grayscaled, and contrast-boosted
+            for glossy packets.
           </p>
 
-          {/* Live Video Snapshot Mode */}
+          {/* Live Video Snapshot Mode with Focused Guide Box */}
           {isLiveCameraOpen && (
             <div className="space-y-2">
               <div className="relative overflow-hidden rounded-xl bg-black">
@@ -388,9 +535,18 @@ export function CameraExpiryOcr({
                   ref={videoRef}
                   playsInline
                   muted
-                  className="max-h-60 w-full object-cover"
+                  className="max-h-64 w-full object-cover"
                 />
-                <div className="pointer-events-none absolute inset-x-6 top-1/2 h-14 -translate-y-1/2 rounded-lg border-2 border-dashed border-sky-400/90" />
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
+                  <div
+                    ref={guideBoxRef}
+                    className="relative h-16 w-4/5 rounded-lg border-2 border-sky-400 bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.42)]"
+                  >
+                    <span className="absolute -top-5 left-1 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      Align EXP / BB / USE BY here
+                    </span>
+                  </div>
+                </div>
               </div>
               <div className="flex gap-2">
                 <button
@@ -417,21 +573,21 @@ export function CameraExpiryOcr({
               <button
                 type="button"
                 disabled={isProcessing}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => void handleStartLiveCamera()}
                 className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-60"
               >
-                <ImagePlus className="h-4 w-4" />
-                <span>Snap / Upload Photo</span>
+                <Video className="h-4 w-4" />
+                <span>Live Guide Box</span>
               </button>
 
               <button
                 type="button"
                 disabled={isProcessing}
-                onClick={() => void handleStartLiveCamera()}
+                onClick={() => fileInputRef.current?.click()}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-xs font-bold text-stone-800 hover:bg-stone-100 disabled:opacity-60"
               >
-                <Video className="h-4 w-4 text-sky-600" />
-                <span>Live Snapshot</span>
+                <ImagePlus className="h-4 w-4 text-sky-600" />
+                <span>Snap / Upload Photo</span>
               </button>
             </div>
           )}
@@ -441,18 +597,23 @@ export function CameraExpiryOcr({
             type="file"
             accept="image/*"
             capture="environment"
-            onChange={handleFileChange}
+            onChange={(e) => void handleFileChange(e)}
             className="hidden"
           />
 
-          {/* Preview Image */}
+          {/* Preprocessed Crop Preview */}
           {previewUrl && !isLiveCameraOpen && (
-            <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
-              <img
-                src={previewUrl}
-                alt="Captured expiry stamp"
-                className="max-h-44 w-full object-contain"
-              />
+            <div className="space-y-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">
+                Enhanced Grayscale OCR Input (2× Upscaled)
+              </p>
+              <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
+                <img
+                  src={previewUrl}
+                  alt="Preprocessed expiry stamp"
+                  className="max-h-36 w-full object-contain"
+                />
+              </div>
             </div>
           )}
 
@@ -460,16 +621,25 @@ export function CameraExpiryOcr({
           {isProcessing && (
             <div className="flex items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-900">
               <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
-              <span>Reading expiry date with Tesseract OCR ({progressPct}%)...</span>
+              <span>
+                Reading expiry date with Tesseract OCR ({progressPct}%)...
+              </span>
             </div>
           )}
 
-          {/* OCR Raw Text Preview */}
+          {/* OCR Raw Text & Confidence Preview */}
           {ocrTextPreview && !isProcessing && (
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-[11px] text-stone-600">
-              <div className="mb-1 flex items-center gap-1 font-semibold text-stone-700">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                <span>Detected OCR Text:</span>
+              <div className="mb-1 flex items-center justify-between gap-2 font-semibold text-stone-700">
+                <span className="flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Detected OCR Text
+                </span>
+                {ocrConfidence !== null && (
+                  <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[10px] font-bold text-stone-800">
+                    Confidence: {ocrConfidence}%
+                  </span>
+                )}
               </div>
               <p className="line-clamp-3 font-mono text-[10px]">
                 {ocrTextPreview}

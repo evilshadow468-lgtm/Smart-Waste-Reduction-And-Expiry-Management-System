@@ -15,12 +15,18 @@
     "savedKg": "ಉಳಿಸಿದ ಆಹಾರ",
     "itemsRescued": "ಉಳಿಸಿದ ವಸ್ತುಗಳು",
     "useFirstTitle": "ಮೊದಲು ಬಳಸಿ · ಶೀಘ್ರ ಮುಕ್ತಾಯ",
-    "useFirstSubtitle": "ವ್ಯರ್ಥವಾಗದಂತೆ ತಡೆಯಲು 48 ಗಂಟೆಗಳಲ್ಲಿ ಬಳಸಿ",
+    "useFirstSubtitle": "ವ್ಯರ್ಥವಾಗದಂತೆ ತಡೆಯಲು {{days}} ದಿನಗಳಲ್ಲಿ ಬಳಸಿ",
     "recipeSuggestion": "ತ್ವರಿತ ಸಲಹೆ: ಮೊಸರನ್ನ, ಉತ್ತಪ್ಪಂ ಅಥವಾ ಪನೀರ್ ಪಲ್ಯ",
+    "expiringAlertTitle": "ಶೀಘ್ರ ಮುಕ್ತಾಯ (≤ {{days}} ದಿನ)",
+    "enableBrowserAlerts": "ಬ್ರೌಸರ್ ಎಚ್ಚರಿಕೆ ಸಕ್ರಿಯಗೊಳಿಸಿ",
+    "alertsEnabled": "ಬ್ರೌಸರ್ ಎಚ್ಚರಿಕೆ ಸಕ್ರಿಯವಾಗಿದೆ",
+    "expiredMedicineBadge": "ಮುಕ್ತಾಯವಾಗಿದೆ — ಸುರಕ್ಷಿತವಾಗಿ ವಿಲೇವಾರಿ ಮಾಡಿ",
+    "medicineSafeNote": "ಔಷಧಿ ವಸ್ತುಗಳನ್ನು ಸಮುದಾಯದಲ್ಲಿ ಹಂಚಲು ಅನುಮತಿಯಿಲ್ಲ.",
     "filters": {
       "all": "ಎಲ್ಲಾ",
-      "expiringSoon": "≤2 ದಿನಗಳಲ್ಲಿ",
-      "fridge": "ಫ್ರಿಡ್ಜ್"
+      "expiringSoon": "≤{{days}} ದಿನಗಳಲ್ಲಿ",
+      "fridge": "ಫ್ರಿಡ್ಜ್",
+      "medicine": "ಔಷಧಿ"
     },
     "fefoSorted": "FEFO ಕ್ರಮದಲ್ಲಿ (ಮೊದಲು ಮುಕ್ತಾಯವಾಗುವುದು ಮೇಲೆ)",
     "opened": "ತೆರೆದಿದೆ",
@@ -43,19 +49,30 @@
     }
   },
   "addItem": {
-    "title": "ಹೊಸ ಆಹಾರ ವಸ್ತು ಸೇರಿಸಿ",
-    "subtitle": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್, OCR ದಿನಾಂಕ ಸೆರೆಹಿಡಿಯುವಿಕೆ ಅಥವಾ ಭಾರತೀಯ ಶೆಲ್ಫ್-ಲೈಫ್ DB ಬಳಸಿ.",
-    "scanBarcodeBtn": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ (ಕ್ಯಾಮೆರಾ)",
+    "title": "ಹೊಸ ವಸ್ತು ಸೇರಿಸಿ",
+    "subtitle": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್, OCR ದಿನಾಂಕ, ಪ್ಯಾಕ್ ಆಗದ ವಸ್ತು ಸ್ಕ್ಯಾನ್ ಅಥವಾ ಕೈಯಾರೆ ಸೇರಿಸಿ.",
+    "scanBarcodeBtn": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್",
     "ocrCaptureBtn": "ಮುಕ್ತಾಯ ದಿನಾಂಕ (OCR)",
+    "nonPackedBtn": "ಪ್ಯಾಕ್ ಆಗದ ವಸ್ತು ಸ್ಕ್ಯಾನ್",
     "autoIndianDbBtn": "ಆಟೋ ಭಾರತೀಯ DB",
     "existingMatchTitle": "ಈಗಾಗಲೇ ಶೆಲ್ಫ್‌ನಲ್ಲಿದೆ (ಪ್ರಮಾಣ: {{qty}} {{unit}}) — +1 ಸೇರಿಸಲಾಗುತ್ತದೆ",
     "existingMatchDesc": "{{storage}} ನಲ್ಲಿರುವ {{name}} — ಉಳಿಸಿದರೆ ಪ್ರಮಾಣ ಸೇರುತ್ತದೆ.",
     "ocrSuccess": "OCR ಗುರುತಿಸಿದ ದಿನಾಂಕ: {{date}} (ಬ್ಯಾಚ್ {{batch}})",
     "indianDbApplied": "ಭಾರತೀಯ DB ಅಂದಾಜು: {{storage}} ನಲ್ಲಿ {{days}} ದಿನಗಳು ({{label}})",
+    "medicine": {
+      "label": "ಔಷಧಿ (Medicine)",
+      "dosage": "ಪ್ರಮಾಣ / ಶಕ್ತಿ (ಐಚ್ಛಿಕ)",
+      "dosagePlaceholder": "ಉದಾ: 500mg, 10ml",
+      "storageCondition": "ಸಂಗ್ರಹಣೆ ಸ್ಥಿತಿ",
+      "roomTemp": "ಸಾಮಾನ್ಯ ತಾಪಮಾನ",
+      "refrigerated": "ಫ್ರಿಡ್ಜ್‌ನಲ್ಲಿ",
+      "prescription": "ಪ್ರಿಸ್ಕ್ರಿಪ್ಷನ್ ಔಷಧಿ",
+      "explicitExpiryNote": "ಔಷಧಿ ಸುರಕ್ಷತೆ: ಮುದ್ರಿತ ಮುಕ್ತಾಯ ದಿನಾಂಕವನ್ನು ನಿಖರವಾಗಿ ನಮೂದಿಸಿ ಅಥವಾ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ."
+    },
     "fields": {
       "barcode": "ಬಾರ್‌ಕೋಡ್ (ಐಚ್ಛಿಕ)",
       "name": "ವಸ್ತುವಿನ ಹೆಸರು",
-      "namePlaceholder": "ಉದಾ: ಮೊಸರು, ಇಡ್ಲಿ ಹಿಟ್ಟು, ನಂದಿನಿ ಹಾಲು",
+      "namePlaceholder": "ಉದಾ: ಮೊಸರು, ಇಡ್ಲಿ ಹಿಟ್ಟು, ಪ್ಯಾರಸಿಟಮಾಲ್",
       "category": "ವರ್ಗ",
       "quantity": "ಪ್ರಮಾಣ",
       "unit": "ಘಟಕ",
@@ -79,7 +96,11 @@
     "claimed": "{{name}} ಪಡೆದಿದ್ದಾರೆ",
     "fulfilled": "{{name}} ಪೂರೈಸಿದ್ದಾರೆ",
     "newPostTitle": "ಹೆಚ್ಚುವರಿ ಆಹಾರ ಪೋಸ್ಟ್ ಮಾಡಿ",
-    "postBtn": "ಸಮುದಾಯಕ್ಕೆ ಪೋಸ್ಟ್ ಮಾಡಿ"
+    "postBtn": "ಸಮುದಾಯಕ್ಕೆ ಪೋಸ್ಟ್ ಮಾಡಿ",
+    "orphanageBadge": "ಅನಾಥಾಶ್ರಮ",
+    "verifiedOrphanage": "ಪರಿಶೀಲಿಸಿದ ಅನಾಥಾಶ್ರಮ",
+    "pendingVerification": "ಪರಿಶೀಲನೆ ಬಾಕಿ ಇದೆ",
+    "rejectedVerification": "ಪರಿಶೀಲನೆ ತಿರಸ್ಕೃತವಾಗಿದೆ"
   },
   "profile": {
     "title": "ಪ್ರೊಫೈಲ್ ಮತ್ತು ಎಚ್ಚರಿಕೆಗಳು",
@@ -93,6 +114,7 @@
     "members": "ಹಂಚಿದ ಸದಸ್ಯರು",
     "language": "ಅಪ್ಲಿಕೇಶನ್ ಭಾಷೆ",
     "alerts": "ಮುಕ್ತಾಯ ಎಚ್ಚರಿಕೆ ವೇಳಾಪಟ್ಟಿ",
+    "expiryWindowLabel": "ಶೀಘ್ರ ಮುಕ್ತಾಯ ಎಚ್ಚರಿಕೆ ದಿನಗಳು",
     "alert3d": "3 ದಿನಗಳ ಮೊದಲು",
     "alert1d": "1 ದಿನದ ಮೊದಲು",
     "alert0d": "ಮುಕ್ತಾಯ ದಿನದಂದು"

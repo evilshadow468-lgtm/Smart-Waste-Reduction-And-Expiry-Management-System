@@ -15,12 +15,18 @@
     "savedKg": "बचाया गया भोजन",
     "itemsRescued": "बचाए गए आइटम",
     "useFirstTitle": "पहले उपयोग करें · जल्द समाप्त होने वाला",
-    "useFirstSubtitle": "खराब होने से बचाने के लिए 48 घंटों में उपयोग करें",
+    "useFirstSubtitle": "खराब होने से बचाने के लिए {{days}} दिनों में उपयोग करें",
     "recipeSuggestion": "त्वरित सुझाव: दही चावल, उत्तपम या पनीर भुर्जी",
+    "expiringAlertTitle": "समाप्ति निकट है (≤ {{days}} दिन)",
+    "enableBrowserAlerts": "ब्राउज़र अलर्ट चालू करें",
+    "alertsEnabled": "ब्राउज़र अलर्ट सक्रिय",
+    "expiredMedicineBadge": "समाप्त — सुरक्षित निपटान करें",
+    "medicineSafeNote": "सुरक्षा के लिए दवाइयों को कम्युनिटी में साझा नहीं किया जा सकता।",
     "filters": {
       "all": "सभी",
-      "expiringSoon": "≤2 दिन में",
-      "fridge": "फ्रिज"
+      "expiringSoon": "≤{{days}} दिन में",
+      "fridge": "फ्रिज",
+      "medicine": "दवाई"
     },
     "fefoSorted": "FEFO क्रम (सबसे पहले समाप्त होने वाला ऊपर)",
     "opened": "खुला हुआ",
@@ -44,18 +50,29 @@
   },
   "addItem": {
     "title": "नया पैंट्री आइटम जोड़ें",
-    "subtitle": "बारकोड स्कैन करें, OCR से तारीख पकड़ें, या भारतीय शेल्फ-लाइफ DB का उपयोग करें।",
-    "scanBarcodeBtn": "बारकोड स्कैन (कैमरा)",
+    "subtitle": "बारकोड स्कैन करें, OCR से तारीख पकड़ें, खुला सामान स्कैन करें, या मैनुअल चुनें।",
+    "scanBarcodeBtn": "बारकोड स्कैन",
     "ocrCaptureBtn": "समाप्ति तिथि स्कैन (OCR)",
+    "nonPackedBtn": "खुला सामान स्कैन करें",
     "autoIndianDbBtn": "ऑटो भारतीय DB",
     "existingMatchTitle": "शेल्फ में पहले से मौजूद (मात्रा: {{qty}} {{unit}}) — +1 जोड़ा जाएगा",
     "existingMatchDesc": "{{storage}} में {{name}} — सहेजने पर मात्रा जुड़ जाएगी।",
     "ocrSuccess": "OCR द्वारा प्राप्त तिथि: {{date}} (बैच {{batch}})",
     "indianDbApplied": "भारतीय DB अनुमान: {{storage}} में {{days}} दिन ({{label}})",
+    "medicine": {
+      "label": "दवाई (Medicine)",
+      "dosage": "खुराक / शक्ति (वैकल्पिक)",
+      "dosagePlaceholder": "जैसे: 500mg, 10ml",
+      "storageCondition": "भंडारण स्थिति",
+      "roomTemp": "सामान्य तापमान",
+      "refrigerated": "फ्रिज में",
+      "prescription": "प्रिस्क्रिप्शन दवाई",
+      "explicitExpiryNote": "दवाई सुरक्षा: कृपया पैकेट पर छपी सटीक समाप्ति तिथि दर्ज या स्कैन करें।"
+    },
     "fields": {
       "barcode": "बारकोड (वैकल्पिक)",
       "name": "आइटम का नाम",
-      "namePlaceholder": "जैसे: दही, इडली बैटर, दूध, पनीर",
+      "namePlaceholder": "जैसे: दही, इडली बैटर, पैरासिटामोल",
       "category": "श्रेणी",
       "quantity": "मात्रा",
       "unit": "इकाई",
@@ -79,7 +96,11 @@
     "claimed": "{{name}} द्वारा क्लेम किया गया",
     "fulfilled": "{{name}} द्वारा पूरा किया गया",
     "newPostTitle": "अतिरिक्त भोजन पोस्ट करें",
-    "postBtn": "समुदाय में पोस्ट करें"
+    "postBtn": "समुदाय में पोस्ट करें",
+    "orphanageBadge": "अनाथालय",
+    "verifiedOrphanage": "सत्यापित अनाथालय",
+    "pendingVerification": "सत्यापन लंबित",
+    "rejectedVerification": "सत्यापन अस्वीकृत"
   },
   "profile": {
     "title": "प्रोफ़ाइल और अलर्ट",
@@ -93,6 +114,7 @@
     "members": "साझा सदस्य",
     "language": "ऐप भाषा",
     "alerts": "समाप्ति अलर्ट शेड्यूल",
+    "expiryWindowLabel": "समाप्ति चेतावनी अवधि (दिन)",
     "alert3d": "समाप्ति से 3 दिन पहले",
     "alert1d": "समाप्ति से 1 दिन पहले",
     "alert0d": "समाप्ति के दिन"

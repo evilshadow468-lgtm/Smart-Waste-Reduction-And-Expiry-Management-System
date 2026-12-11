@@ -14,10 +14,12 @@ import type {
   BarcodeCatalogMatch,
   CommunityPost,
   ExpirySource,
+  MedicineStorageCondition,
   PantryItem,
   StorageType,
   UserProfile,
 } from '../types'
+import { isMedicineCategory } from '../types'
 import { getStoredUser } from './authService'
 import { apiRequest, USE_MOCK } from './client'
 
@@ -47,6 +49,9 @@ export interface UpsertPantryInput {
   weightKg: number
   batchCode?: string
   addedBy: string
+  dosageOrStrength?: string
+  storageCondition?: MedicineStorageCondition
+  isPrescription?: boolean
 }
 
 export interface BarcodeLookupResult {
@@ -410,6 +415,12 @@ export async function upsertItem(
       storage: input.storage,
       batchCode: input.batchCode || existing.batchCode,
       addedBy: input.addedBy || existing.addedBy,
+      dosageOrStrength: input.dosageOrStrength || existing.dosageOrStrength,
+      storageCondition: input.storageCondition || existing.storageCondition,
+      isPrescription:
+        input.isPrescription !== undefined
+          ? input.isPrescription
+          : existing.isPrescription,
     }
 
     mockItems = mockItems.map((item) =>
@@ -437,6 +448,9 @@ export async function upsertItem(
     weightKg: input.weightKg,
     batchCode: input.batchCode?.trim() || undefined,
     addedBy: input.addedBy,
+    dosageOrStrength: input.dosageOrStrength?.trim() || undefined,
+    storageCondition: input.storageCondition,
+    isPrescription: input.isPrescription,
   }
 
   mockItems = [created, ...mockItems]
@@ -540,10 +554,19 @@ export async function actOnCommunityPost(
 export async function createCommunityPost(
   post: Omit<CommunityPost, 'id' | 'createdAt' | 'status'>,
 ): Promise<CommunityPost> {
+  if (isMedicineCategory(post.category)) {
+    throw new Error('Medicine items cannot be shared on community giveaways.')
+  }
+
   const currentUser = getStoredUser()
   const payload = {
     ...post,
     postedBy: currentUser?.name || post.postedBy,
+    postedByRole: currentUser?.role || post.postedByRole || 'user',
+    postedByVerificationStatus:
+      currentUser?.verificationStatus ||
+      post.postedByVerificationStatus ||
+      'not_required',
     contactNumber: currentUser?.phone || post.contactNumber || post.location,
     location: currentUser?.phone || post.contactNumber || post.location,
   }

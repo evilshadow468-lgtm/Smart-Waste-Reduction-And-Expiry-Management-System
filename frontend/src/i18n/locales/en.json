@@ -15,12 +15,18 @@
     "savedKg": "Food Rescued",
     "itemsRescued": "Items Rescued",
     "useFirstTitle": "Use First · Expiring Soon",
-    "useFirstSubtitle": "Cook these items within 48 hours to prevent spoilage",
+    "useFirstSubtitle": "Cook or use these items within {{days}} days to prevent waste",
     "recipeSuggestion": "Quick Idea: Masala Curd Rice, Uttapam, or Stir-fry Paneer",
+    "expiringAlertTitle": "Expiry Is Near (≤ {{days}}d)",
+    "enableBrowserAlerts": "Enable Browser Alerts",
+    "alertsEnabled": "Browser Alerts Active",
+    "expiredMedicineBadge": "Expired — Dispose Safely",
+    "medicineSafeNote": "Medicine items cannot be shared on community giveaways.",
     "filters": {
       "all": "All",
-      "expiringSoon": "Expiring ≤2d",
-      "fridge": "Fridge"
+      "expiringSoon": "Expiring ≤{{days}}d",
+      "fridge": "Fridge",
+      "medicine": "Medicine"
     },
     "fefoSorted": "Sorted by FEFO (Earliest Expiry First)",
     "opened": "Opened",
@@ -44,23 +50,34 @@
   },
   "addItem": {
     "title": "Add Pantry Item",
-    "subtitle": "Scan barcode, capture expiry date via OCR, or use Indian shelf-life fallback.",
-    "scanBarcodeBtn": "Scan Barcode (Camera)",
+    "subtitle": "Scan barcode, read expiry via OCR, scan loose produce, or pick manually.",
+    "scanBarcodeBtn": "Scan Barcode",
     "ocrCaptureBtn": "Scan Expiry (OCR)",
+    "nonPackedBtn": "Scan Non-Packed Item",
     "autoIndianDbBtn": "Auto Indian DB",
     "existingMatchTitle": "Already on shelf (qty: {{qty}} {{unit}}) — will add +1",
     "existingMatchDesc": "{{name}} in {{storage}} — saving will merge quantity with your existing shelf item.",
     "ocrSuccess": "OCR detected expiry date {{date}} (Batch {{batch}})",
     "indianDbApplied": "Indian DB estimated {{days}} days in {{storage}} ({{label}})",
+    "medicine": {
+      "label": "Medicine",
+      "dosage": "Dosage / Strength (optional)",
+      "dosagePlaceholder": "e.g., 500mg, 10ml",
+      "storageCondition": "Storage Condition",
+      "roomTemp": "Room Temp",
+      "refrigerated": "Refrigerated",
+      "prescription": "Prescription Medicine",
+      "explicitExpiryNote": "Medicine safety: please enter or scan the exact printed expiry date (auto-guessing is disabled)."
+    },
     "fields": {
       "barcode": "Barcode (optional)",
       "name": "Item Name",
-      "namePlaceholder": "e.g., Curd / Dahi, Idli Batter, Nandini Milk",
+      "namePlaceholder": "e.g., Curd / Dahi, Idli Batter, Paracetamol 500mg",
       "category": "Category",
       "quantity": "Quantity",
       "unit": "Unit",
       "storage": "Storage Location",
-      "expiryDate": "Expiry Date (Manual Picker / Auto)",
+      "expiryDate": "Expiry Date (Manual Picker / OCR)",
       "valueInr": "Est. Value (₹)",
       "weightKg": "Weight (kg)",
       "batchCode": "Batch Code (optional)"
@@ -79,7 +96,11 @@
     "claimed": "Claimed by {{name}}",
     "fulfilled": "Fulfilled by {{name}}",
     "newPostTitle": "Post Surplus Giveaway",
-    "postBtn": "Post to Community"
+    "postBtn": "Post to Community",
+    "orphanageBadge": "Orphanage",
+    "verifiedOrphanage": "Verified Orphanage",
+    "pendingVerification": "Pending Verification",
+    "rejectedVerification": "Verification Rejected"
   },
   "profile": {
     "title": "Profile & Alerts",
@@ -93,6 +114,7 @@
     "members": "Shared Members",
     "language": "App Language",
     "alerts": "Expiry Alert Schedule",
+    "expiryWindowLabel": "Expiring Soon Window (days)",
     "alert3d": "3 Days Before Expiry",
     "alert1d": "1 Day Before Expiry",
     "alert0d": "On Expiry Day"
