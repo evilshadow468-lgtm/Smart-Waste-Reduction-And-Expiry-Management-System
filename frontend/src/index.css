@@ -1,7 +1,5 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 html {
   color-scheme: light;
 }
@@ -26,6 +24,10 @@ html.dark .bg-white {
 
 html.dark .bg-white\/80 {
   background-color: rgba(24, 24, 27, 0.8);
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(24, 24, 27, 0.95);
 }
 
 html.dark .bg-stone-50 {
