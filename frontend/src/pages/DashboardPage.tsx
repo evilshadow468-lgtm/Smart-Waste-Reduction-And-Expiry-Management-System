@@ -9,6 +9,7 @@ import {
   Pencil,
   Pill,
   Scale,
+  Search,
   Share2,
   Sparkles,
   Trash2,
@@ -43,6 +44,7 @@ export function DashboardPage() {
   const [items, setItems] = useState<PantryItem[]>([])
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [activeFilter, setActiveFilter] = useState<FilterChip>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const [editingItem, setEditingItem] = useState<PantryItem | null>(null)
@@ -113,25 +115,39 @@ export function DashboardPage() {
   }, [fefoSortedItems])
 
   const filteredItems = useMemo(() => {
+    let base = fefoSortedItems
     if (activeFilter === 'expiring_soon') {
-      return expiringSoonItems
+      base = expiringSoonItems
+    } else if (activeFilter === 'expired') {
+      base = expiredItems
+    } else if (activeFilter === 'fridge') {
+      base = fefoSortedItems.filter((item) => item.storage === 'fridge')
+    } else if (activeFilter === 'medicine') {
+      base = medicineItems
     }
-    if (activeFilter === 'expired') {
-      return expiredItems
-    }
-    if (activeFilter === 'fridge') {
-      return fefoSortedItems.filter((item) => item.storage === 'fridge')
-    }
-    if (activeFilter === 'medicine') {
-      return medicineItems
-    }
-    return fefoSortedItems
+
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return base
+
+    return base.filter((item) =>
+      [
+        item.name,
+        item.category,
+        item.storage,
+        item.batchCode ?? '',
+        item.addedBy ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q),
+    )
   }, [
     activeFilter,
     expiringSoonItems,
     expiredItems,
     fefoSortedItems,
     medicineItems,
+    searchQuery,
   ])
 
   const handleToggleOpened = async (itemId: string) => {
@@ -346,6 +362,27 @@ export function DashboardPage() {
           </span>
         </div>
 
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search items, category, storage, or batch..."
+            className="w-full rounded-xl border border-stone-200 bg-white py-2 pl-9 pr-8 text-xs text-stone-900 outline-none focus:border-emerald-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-stone-400 hover:text-stone-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
@@ -419,7 +456,9 @@ export function DashboardPage() {
           <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
             <Package className="mx-auto h-8 w-8 text-stone-400" />
             <p className="mt-2 text-sm font-medium text-stone-600">
-              {t('dashboard.empty')}
+              {searchQuery.trim()
+                ? `No items match "${searchQuery.trim()}".`
+                : t('dashboard.empty')}
             </p>
           </div>
         ) : (
